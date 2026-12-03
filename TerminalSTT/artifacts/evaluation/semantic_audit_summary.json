@@ -1,0 +1,72 @@
+{
+  "audit_34_entities": {
+    "baseline": {
+      "entities": 34,
+      "value_accuracy_pct": 82.35,
+      "entity_accuracy_pct": 55.88,
+      "potential_value_recovery_pct": 97.06,
+      "potential_entity_recovery_pct": 88.24,
+      "correct": 19,
+      "recoverable": 11,
+      "ambiguous": 1,
+      "wrong": 3
+    },
+    "beam10": {
+      "entities": 34,
+      "value_accuracy_pct": 85.29,
+      "entity_accuracy_pct": 58.82,
+      "potential_value_recovery_pct": 94.12,
+      "potential_entity_recovery_pct": 85.29,
+      "correct": 20,
+      "recoverable": 9,
+      "ambiguous": 2,
+      "wrong": 3
+    },
+    "hotwords": {
+      "entities": 34,
+      "value_accuracy_pct": 70.59,
+      "entity_accuracy_pct": 55.88,
+      "correct": 19,
+      "recoverable": 13,
+      "ambiguous": 1,
+      "wrong": 1
+    },
+    "initial_prompt": {
+      "entities": 34,
+      "value_accuracy_pct": 79.41,
+      "entity_accuracy_pct": 55.88,
+      "correct": 19,
+      "recoverable": 11,
+      "ambiguous": 1,
+      "wrong": 3
+    }
+  },
+  "final_10_sample_audit": {
+    "samples": 10,
+    "entities": 19,
+    "value_accuracy_pct": 84.21,
+    "entity_accuracy_pct": 78.95,
+    "all_entities_correct_samples": 7,
+    "entity_distribution": {
+      "C": 15,
+      "A": 2,
+      "R": 1,
+      "W": 1
+    },
+    "validator": {
+      "tp": 3,
+      "fp": 5,
+      "tn": 2,
+      "fn": 0,
+      "recall_pct": 100.0,
+      "precision_pct": 37.5
+    },
+    "limitations": [
+      "Small development-held-out test subset",
+      "Reference-conditioned manual annotation",
+      "Audio references not independently verified",
+      "Numeric insertions not independently scored",
+      "Confidence scores are not calibrated"
+    ]
+  }
+}

@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+
+# Local data and model caches (audio is not committed)
+data/raw/
+data/processed/
+*.wav
+*.mp3
+*.m4a
+*.webm
+*.ogg
+*.flac
+.cache/
+.cache/huggingface/
+
+# Runtime outputs
+outputs/
+logs/
+*.log
+.DS_Store

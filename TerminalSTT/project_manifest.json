@@ -1,0 +1,23 @@
+{
+  "project": "Reliable Persian STT",
+  "version": "V2",
+  "context": "Terminal STT Challenge",
+  "source_of_truth": "notebooks/Reliable_Persian_STT_V2.ipynb",
+  "notebooks": [
+    "notebooks/Reliable_Persian_STT_V2.ipynb",
+    "notebooks/research/STT_Research_Experiments.ipynb",
+    "notebooks/research/STT_Stage2_Colab.ipynb"
+  ],
+  "modules": [
+    "stt_v2.py",
+    "api_v2.py",
+    "llm_client_v2.py"
+  ],
+  "tests": "tests/test_contract_v2.py",
+  "notes": [
+    "Audio files are not included.",
+    "Real LLM endpoint is not configured.",
+    "Microphone capture is batch, not streaming.",
+    "Fresh-runtime end-to-end execution remains to be verified."
+  ]
+}

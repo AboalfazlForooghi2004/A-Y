@@ -1,0 +1,82 @@
+# Mode 1 — Single-Host Deployment (All services on Laptop A, CPU-only)
+services:
+  stt:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.stt
+    ports:
+      - "8001:8001"
+    environment:
+      STT_DEVICE: "${STT_DEVICE:-cpu}"
+      STT_COMPUTE: "${STT_COMPUTE:-int8}"
+      STT_MODEL: "${STT_MODEL:-small}"
+      STT_THREADS: "${STT_THREADS:-4}"
+      STT_API_TOKEN: "${STT_API_TOKEN:-}"
+    volumes:
+      - stt_hf_cache:/root/.cache/huggingface
+    restart: unless-stopped
+
+  llm:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.llm
+    ports:
+      - "8002:8002"
+    environment:
+      LLM_PROVIDER: "gemini"
+      GEMINI_API_KEY: "${GEMINI_API_KEY:?Set GEMINI_API_KEY in .env}"
+      GEMINI_MODEL: "${GEMINI_MODEL:-gemini-2.5-flash}"
+      GEMINI_TIMEOUT_SECONDS: "${GEMINI_TIMEOUT_SECONDS:-30}"
+      GEMINI_MAX_RETRIES: "${GEMINI_MAX_RETRIES:-2}"
+      LLM_DEFAULT_PATTERN: "${LLM_DEFAULT_PATTERN:-single_call}"
+      LLM_API_TOKEN: "${LLM_API_TOKEN:-}"
+    restart: unless-stopped
+
+  tts:
+    build:
+      context: ./TerminalTTS
+      dockerfile: Dockerfile
+    ports:
+      - "8003:8003"
+    environment:
+      TTS_ENGINE: "${TTS_ENGINE:-piper}"
+      TTS_VOICE: "${TTS_VOICE:-fa_IR-gyro-medium}"
+      TTS_MODELS_DIR: "/app/models"
+      TTS_AUTO_DOWNLOAD: "${TTS_AUTO_DOWNLOAD:-true}"
+      TTS_API_TOKEN: "${TTS_API_TOKEN:-}"
+    volumes:
+      - ./TerminalTTS/models:/app/models
+    restart: unless-stopped
+
+  orchestrator:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.orchestrator
+    ports:
+      - "8000:8000"
+    depends_on:
+      - stt
+      - llm
+      - tts
+    environment:
+      ORCHESTRATOR_HOST: "0.0.0.0"
+      ORCHESTRATOR_PORT: "8000"
+      STT_URL: "http://stt:8001"
+      LLM_URL: "http://llm:8002"
+      TTS_URL: "http://tts:8003"
+      TTS_FALLBACK_ENABLED: "false"
+      STT_TIMEOUT_SECONDS: "${STT_TIMEOUT_SECONDS:-60}"
+      LLM_TIMEOUT_SECONDS: "${LLM_TIMEOUT_SECONDS:-45}"
+      TTS_TIMEOUT_SECONDS: "${TTS_TIMEOUT_SECONDS:-30}"
+      STT_API_TOKEN: "${STT_API_TOKEN:-}"
+      LLM_API_TOKEN: "${LLM_API_TOKEN:-}"
+      TTS_API_TOKEN: "${TTS_API_TOKEN:-}"
+      LLM_DEFAULT_PATTERN: "${LLM_DEFAULT_PATTERN:-single_call}"
+      SESSION_DB_PATH: "/app/data/sessions.db"
+    volumes:
+      - orchestrator_data:/app/data
+    restart: unless-stopped
+
+volumes:
+  stt_hf_cache:
+  orchestrator_data:

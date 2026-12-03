@@ -1,0 +1,340 @@
+{
+  "tts": {
+    "voice": "fa_IR-gyro-medium",
+    "load_seconds": 1.681,
+    "samples": 5,
+    "total_audio_seconds": 13.398,
+    "total_synth_seconds": 1.437,
+    "rtf": 0.1073,
+    "rss_delta_mb": 119.08,
+    "peak_rss_mb": 222.4
+  },
+  "stt_cpu_int8": {
+    "tiny": {
+      "device": "cpu",
+      "compute_type": "int8",
+      "load_seconds": 2.281,
+      "samples": 5,
+      "audio_seconds": 13.398,
+      "asr_seconds": 7.526,
+      "total_seconds": 7.923,
+      "asr_rtf": 0.5617,
+      "total_rtf": 0.5914,
+      "wer_pct": 100.0,
+      "cer_pct": 43.65,
+      "needs_review_count": 5,
+      "rss_after_load_mb": 211.55,
+      "rss_delta_mb": 150.17,
+      "samples_detail": [
+        {
+          "ref": "سلام وقت بخیر امروز هوا چطور است",
+          "hyp": "سالام بخیل امبوز هبوچی تورس"
+        },
+        {
+          "ref": "پایتخت ایران شهر تهران است",
+          "hyp": "پائی تفتیی رانیسی ایلان شحیتی رانیس"
+        },
+        {
+          "ref": "فاصله سه و نیم کیلومتر برابر با سه هزار و پانصد متر است",
+          "hyp": "فاصلی سنین کلمیت برابت باستی هزارو پان سد نترست"
+        },
+        {
+          "ref": "حاصل ضرب دوازده در پنج برابر با شصت است",
+          "hyp": "اصلزار به دبوز ده ده ده پنج بروبر بوشیستست"
+        },
+        {
+          "ref": "امروز دمای هوا بیست و پنج درجه سانتی گراد است",
+          "hyp": "ام روز دموی حوال بیستو پیز درجی سانتی گرادیس"
+        }
+      ]
+    },
+    "base": {
+      "device": "cpu",
+      "compute_type": "int8",
+      "load_seconds": 1.566,
+      "samples": 5,
+      "audio_seconds": 13.398,
+      "asr_seconds": 11.822,
+      "total_seconds": 12.142,
+      "asr_rtf": 0.8824,
+      "total_rtf": 0.9063,
+      "wer_pct": 97.73,
+      "cer_pct": 43.65,
+      "needs_review_count": 5,
+      "rss_after_load_mb": 268.99,
+      "rss_delta_mb": 57.44,
+      "samples_detail": [
+        {
+          "ref": "سلام وقت بخیر امروز هوا چطور است",
+          "hyp": "سالام بخیل این بروس حوات شتورس"
+        },
+        {
+          "ref": "پایتخت ایران شهر تهران است",
+          "hyp": "پای تخت ایران شاہلتی حرانس"
+        },
+        {
+          "ref": "فاصله سه و نیم کیلومتر برابر با سه هزار و پانصد متر است",
+          "hyp": "فرسلی سنین کیلمت با ربات بسه از روپن سدنترست"
+        },
+        {
+          "ref": "حاصل ضرب دوازده در پنج برابر با شصت است",
+          "hyp": "آسلزر بدا وز ده ده پنج بر بر با شاستست"
+        },
+        {
+          "ref": "امروز دمای هوا بیست و پنج درجه سانتی گراد است",
+          "hyp": "ام روز دمویه هوا بیستوپینز درجی سانتیگی رو تس"
+        }
+      ]
+    },
+    "small": {
+      "device": "cpu",
+      "compute_type": "int8",
+      "load_seconds": 143.267,
+      "samples": 5,
+      "audio_seconds": 13.398,
+      "asr_seconds": 49.514,
+      "total_seconds": 50.491,
+      "asr_rtf": 3.6956,
+      "total_rtf": 3.7686,
+      "wer_pct": 68.18,
+      "cer_pct": 28.43,
+      "needs_review_count": 5,
+      "rss_after_load_mb": 464.32,
+      "rss_delta_mb": 195.33,
+      "samples_detail": [
+        {
+          "ref": "سلام وقت بخیر امروز هوا چطور است",
+          "hyp": "سلام وقت بخیر این بروس حبات شتورست"
+        },
+        {
+          "ref": "پایتخت ایران شهر تهران است",
+          "hyp": "پای تخته ایران شهر تحرانس"
+        },
+        {
+          "ref": "فاصله سه و نیم کیلومتر برابر با سه هزار و پانصد متر است",
+          "hyp": "فاصل ایسر نیم کیلومت برابر با 3 500 نترست"
+        },
+        {
+          "ref": "حاصل ضرب دوازده در پنج برابر با شصت است",
+          "hyp": "عاصل زرب دواز 10 در 5 برابر باشست است"
+        },
+        {
+          "ref": "امروز دمای هوا بیست و پنج درجه سانتی گراد است",
+          "hyp": "امروز دمائی هوا بیستو پینچ درجه سانتی گراد از"
+        }
+      ]
+    }
+  },
+  "llm_patterns": {
+    "model": "gemini-3.1-flash-lite",
+    "patterns": {
+      "single_call": {
+        "total": 5,
+        "succeeded": 5,
+        "avg_latency_ms": 11032.69,
+        "avg_input_tokens": 163.0,
+        "avg_output_tokens": 71.4,
+        "total_api_calls": 5,
+        "rows": [
+          {
+            "id": "q1_general",
+            "status": "ok",
+            "route": null,
+            "api_calls": 1,
+            "input_tokens": 157,
+            "output_tokens": 95,
+            "latency_ms": 23377.92,
+            "tools": [],
+            "tool_success": null,
+            "answer_preview": "پایتخت کشور ایران، شهر **تهران** است.\n\nتهران بزرگ‌ترین شهر و مرکز سیاسی، اقتصادی و فرهنگی ایران محسوب می‌شود. این شهر در دامنه جنوبی رشته‌کو"
+          },
+          {
+            "id": "q2_reasoning",
+            "status": "ok",
+            "route": null,
+            "api_calls": 1,
+            "input_tokens": 183,
+            "output_tokens": 145,
+            "latency_ms": 22765.96,
+            "tools": [],
+            "tool_success": null,
+            "answer_preview": "برای محاسبه مسافت طی شده، خیلی ساده از فرمول «سرعت ضرب‌در زمان» استفاده می‌کنیم. بیا مرحله‌به‌مرحله پیش برویم:\n\n۱. **مشخص کردن داده‌ها:**\nسر"
+          },
+          {
+            "id": "q3_calc",
+            "status": "ok",
+            "route": null,
+            "api_calls": 1,
+            "input_tokens": 163,
+            "output_tokens": 58,
+            "latency_ms": 4004.4,
+            "tools": [],
+            "tool_success": null,
+            "answer_preview": "حاصل این عبارت برابر است با ۴۶۲۵.\n\nاگر بخواهید جزئیاتش را بدانید: حاصل ضرب ۱۴۵۰ در ۳ می‌شود ۴۳۵۰، که با اضافه کردن ۲۷۵ به آن، به عدد ۴۶۲۵ می"
+          },
+          {
+            "id": "q4_datetime",
+            "status": "ok",
+            "route": null,
+            "api_calls": 1,
+            "input_tokens": 154,
+            "output_tokens": 24,
+            "latency_ms": 1355.07,
+            "tools": [],
+            "tool_success": null,
+            "answer_preview": "امروز سه‌شنبه، ۲۹ آبان ۱۴۰۳ است. چطور می‌توانم به شما کمک کنم؟"
+          },
+          {
+            "id": "q5_unit",
+            "status": "ok",
+            "route": null,
+            "api_calls": 1,
+            "input_tokens": 158,
+            "output_tokens": 35,
+            "latency_ms": 3660.08,
+            "tools": [],
+            "tool_success": null,
+            "answer_preview": "۳.۵ کیلومتر برابر است با ۳۵۰۰ متر و ۳۵۰ هزار سانتی‌متر. \n\nسوالی در مورد تبدیل واحدهای دیگر داری؟"
+          }
+        ]
+      },
+      "routing": {
+        "total": 5,
+        "succeeded": 5,
+        "avg_latency_ms": 4308.59,
+        "avg_input_tokens": 1012.0,
+        "avg_output_tokens": 107.2,
+        "total_api_calls": 13,
+        "rows": [
+          {
+            "id": "q1_general",
+            "status": "ok",
+            "route": "general_question",
+            "api_calls": 2,
+            "input_tokens": 387,
+            "output_tokens": 99,
+            "latency_ms": 4606.31,
+            "tools": [],
+            "tool_success": null,
+            "answer_preview": "پایتخت ایران شهر **تهران** است.\n\nتهران بزرگ‌ترین شهر و مرکز سیاسی، اقتصادی و فرهنگی ایران محسوب می‌شود. این شهر در دامنه جنوبی رشته‌کوه البر"
+          },
+          {
+            "id": "q2_reasoning",
+            "status": "ok",
+            "route": "reasoning",
+            "api_calls": 2,
+            "input_tokens": 442,
+            "output_tokens": 201,
+            "latency_ms": 4583.91,
+            "tools": [],
+            "tool_success": null,
+            "answer_preview": "برای محاسبه مسافت طی شده توسط قطار، خیلی ساده از فرمول پایه فیزیک استفاده می‌کنیم. این مراحل را دنبال کنید:\n\n۱. **فرمول اصلی:** مسافت برابر "
+          },
+          {
+            "id": "q3_calc",
+            "status": "ok",
+            "route": "tool_required",
+            "api_calls": 3,
+            "input_tokens": 1363,
+            "output_tokens": 61,
+            "latency_ms": 5193.17,
+            "tools": [
+              "calculator"
+            ],
+            "tool_success": true,
+            "answer_preview": "حاصل این عبارت برابر است با ۴۶۲۵."
+          },
+          {
+            "id": "q4_datetime",
+            "status": "ok",
+            "route": "tool_required",
+            "api_calls": 3,
+            "input_tokens": 1435,
+            "output_tokens": 64,
+            "latency_ms": 4954.16,
+            "tools": [
+              "current_datetime"
+            ],
+            "tool_success": true,
+            "answer_preview": "امروز پنج‌شنبه، ۱۲ آذر سال ۱۴۰۵ هجری شمسی است."
+          },
+          {
+            "id": "q5_unit",
+            "status": "ok",
+            "route": "tool_required",
+            "api_calls": 3,
+            "input_tokens": 1433,
+            "output_tokens": 111,
+            "latency_ms": 2205.4,
+            "tools": [
+              "unit_conversion",
+              "unit_conversion"
+            ],
+            "tool_success": true,
+            "answer_preview": "۳.۵ کیلومتر برابر با ۳۵۰۰ متر و ۳۵۰,۰۰۰ سانتی‌متر است."
+          }
+        ]
+      },
+      "tool_agent": {
+        "total": 5,
+        "succeeded": 3,
+        "avg_latency_ms": 3493.78,
+        "avg_input_tokens": 950.3,
+        "avg_output_tokens": 91.0,
+        "total_api_calls": 5,
+        "rows": [
+          {
+            "id": "q1_general",
+            "status": "ok",
+            "route": null,
+            "api_calls": 1,
+            "input_tokens": 536,
+            "output_tokens": 94,
+            "latency_ms": 1290.58,
+            "tools": [],
+            "tool_success": null,
+            "answer_preview": "پایتخت کشور ایران، شهر **تهران** است.\n\nتهران بزرگ‌ترین شهر و مرکز سیاسی، اقتصادی و فرهنگی ایران محسوب می‌شود. این شهر که در دامنه جنوبی رشته"
+          },
+          {
+            "id": "q2_reasoning",
+            "status": "ok",
+            "route": null,
+            "api_calls": 2,
+            "input_tokens": 1170,
+            "output_tokens": 140,
+            "latency_ms": 4426.27,
+            "tools": [
+              "calculator"
+            ],
+            "tool_success": true,
+            "answer_preview": "برای محاسبه مسافت طی شده، خیلی ساده از فرمول «سرعت ضرب‌در زمان» استفاده می‌کنیم.\n\nمراحل کار به این صورت است:\n\n۱. **سرعت قطار:** ۸۰ کیلومتر ب"
+          },
+          {
+            "id": "q3_calc",
+            "status": "ok",
+            "route": null,
+            "api_calls": 2,
+            "input_tokens": 1145,
+            "output_tokens": 39,
+            "latency_ms": 4764.48,
+            "tools": [
+              "calculator"
+            ],
+            "tool_success": true,
+            "answer_preview": "حاصل این عبارت برابر است با ۴۶۲۵."
+          },
+          {
+            "id": "q4_datetime",
+            "status": "error",
+            "error": "Gemini HTTP 429"
+          },
+          {
+            "id": "q5_unit",
+            "status": "error",
+            "error": "Gemini HTTP 429"
+          }
+        ]
+      }
+    }
+  }
+}

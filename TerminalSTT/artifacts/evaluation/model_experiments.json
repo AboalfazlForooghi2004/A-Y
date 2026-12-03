@@ -1,0 +1,66 @@
+{
+  "decoder": {
+    "baseline_beam5": {
+      "original": {
+        "wer_pct": 42.05,
+        "cer_pct": 16.85,
+        "asr_rtf": 0.0725
+      },
+      "numeric": {
+        "wer_pct": 19.72,
+        "cer_pct": 6.89,
+        "asr_rtf": 0.0498
+      }
+    },
+    "experiment_beam10": {
+      "original": {
+        "wer_pct": 41.54,
+        "cer_pct": 16.25,
+        "asr_rtf": 0.1093
+      },
+      "numeric": {
+        "wer_pct": 19.01,
+        "cer_pct": 6.11,
+        "asr_rtf": 0.0795
+      }
+    }
+  },
+  "context": {
+    "baseline": {
+      "original": {
+        "wer_pct": 42.05,
+        "cer_pct": 16.85,
+        "asr_rtf": 0.0759
+      },
+      "numeric": {
+        "wer_pct": 19.72,
+        "cer_pct": 6.89,
+        "asr_rtf": 0.0501
+      }
+    },
+    "initial_prompt": {
+      "original": {
+        "wer_pct": 76.41,
+        "cer_pct": 54.36,
+        "asr_rtf": 0.089
+      },
+      "numeric": {
+        "wer_pct": 21.83,
+        "cer_pct": 9.16,
+        "asr_rtf": 0.0525
+      }
+    },
+    "hotwords": {
+      "original": {
+        "wer_pct": 61.03,
+        "cer_pct": 33.21,
+        "asr_rtf": 0.0865
+      },
+      "numeric": {
+        "wer_pct": 27.11,
+        "cer_pct": 11.51,
+        "asr_rtf": 0.0545
+      }
+    }
+  }
+}

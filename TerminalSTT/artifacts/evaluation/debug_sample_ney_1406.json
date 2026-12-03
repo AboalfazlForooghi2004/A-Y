@@ -1,0 +1,28 @@
+{
+  "file": "ney_1406.wav",
+  "file_size_bytes": 200798,
+  "preprocessing": {
+    "sample_rate_hz": 16000,
+    "channels": 1,
+    "dtype": "float32",
+    "samples": 100360,
+    "peak": 0.957794,
+    "rms": 0.058412
+  },
+  "asr": {
+    "model": "turbo",
+    "device": "cuda",
+    "compute_type": "float16",
+    "audio_seconds": 6.2725,
+    "segment_count": 2,
+    "word_count": 13,
+    "mean_word_probability": 0.960708,
+    "min_word_probability": 0.745605
+  },
+  "raw_text": "خیلی از دانشگاه ها نمره 6, 5 یا 7 میخواد. دپارتمان ها متفاوته.",
+  "validation_status": "needs_review",
+  "warnings": [
+    "low_word_confidence",
+    "ambiguous_numeric_format"
+  ]
+}

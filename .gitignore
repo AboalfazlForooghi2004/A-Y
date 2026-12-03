@@ -1,0 +1,47 @@
+# Environments & secrets
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+**/.venv/
+venv/
+**/venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Local databases, caches & model binaries
+*.db
+*.sqlite
+*.sqlite3
+TerminalTTS/models/
+*.onnx
+*.onnx.json
+!TerminalTTS/models/.gitkeep
+orchestrator/audio_cache/
+.cache/
+
+# Audio & archives
+*.wav
+*.mp3
+*.m4a
+*.ogg
+*.webm
+*.flac
+*.zip
+*.rar
+
+# Logs & OS artifacts
+logs/
+*.log
+.DS_Store
+Thumbs.db

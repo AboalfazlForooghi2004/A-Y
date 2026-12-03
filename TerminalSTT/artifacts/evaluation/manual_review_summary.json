@@ -1,0 +1,27 @@
+{
+  "audio_reference_review": {
+    "approved": 31,
+    "unusable": 1,
+    "categories": [
+      "formal",
+      "colloquial",
+      "accent",
+      "numeric"
+    ],
+    "numeric_types": [
+      "simple number",
+      "amount in toman/rial",
+      "percentage/decimal",
+      "date",
+      "time",
+      "phone",
+      "national ID",
+      "card number"
+    ]
+  },
+  "ldc_review": {
+    "dataset_source": "LDC2024S13",
+    "tool": "review_service_v2.py",
+    "note": "Human listening/review was run; the visible log records approved examples and one replay/edit interaction. A complete aggregate count was not available in the captured log."
+  }
+}

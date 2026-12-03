@@ -1,0 +1,4 @@
+# Google Colab GPU additions (CUDA 12 / cuDNN 9 compatible runtime)
+-r requirements.txt
+nvidia-cublas-cu12
+nvidia-cudnn-cu12>=9,<10

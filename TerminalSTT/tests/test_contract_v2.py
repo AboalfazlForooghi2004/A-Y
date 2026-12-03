@@ -1,0 +1,94 @@
+import unittest
+from unittest.mock import patch
+from pathlib import Path
+import tempfile
+
+import numpy as np
+from fastapi.testclient import TestClient
+
+from stt_v2 import STTService, normalize, validate_transcription
+from api_v2 import create_app
+from llm_client_v2 import build_llm_payload
+
+
+class FakeEngine:
+    model_id = "test-fake"
+    device = "cpu"
+    compute_type = "test"
+
+    def recognize(self, audio):
+        return "سلام دنیا", [{
+            "start": 0.0, "end": 0.5, "text": "سلام دنیا",
+            "avg_logprob": -0.01, "no_speech_prob": 0.0,
+            "compression_ratio": 1.0,
+            "words": [
+                {"word": "سلام", "start": 0.0, "end": 0.2, "probability": 0.99},
+                {"word": "دنیا", "start": 0.2, "end": 0.5, "probability": 0.98},
+            ]
+        }]
+
+
+class ContractV2Tests(unittest.TestCase):
+    def test_safe_normalization(self):
+        cases = [
+            ("علي كتاب ۱۲۳", "علی کتاب 123"),
+            ("پورت ٨٠٨٠", "پورت 8080"),
+            ("کد ۰۰۴۷", "کد 0047"),
+            ("نمره 6, 5 یا 7", "نمره 6, 5 یا 7"),
+            ("هشت کیک", "هشت کیک"),
+            ("  کمتر  از بیس روز  ", "کمتر از بیس روز"),
+            ("۱۹،۵۰۰", "19،500"),
+            ("۶٫۵", "6٫5"),
+            ("", ""),
+        ]
+        for raw, expected in cases:
+            self.assertEqual(normalize(raw), expected)
+            self.assertEqual(normalize(normalize(raw)), expected)
+
+    def test_ambiguous_numeric_warning(self):
+        result = validate_transcription(
+            "نمره 6, 5 یا 7",
+            [{"word": "6,", "probability": 0.95}]
+        )
+        self.assertEqual(result["validation_status"], "needs_review")
+        self.assertIn("ambiguous_numeric_format", result["warnings"])
+
+    def test_api_lifecycle_and_transcription(self):
+        service = STTService(FakeEngine())
+        with TestClient(create_app(service)) as client:
+            health = client.get("/health")
+            self.assertEqual(health.status_code, 200)
+            self.assertEqual(health.json()["status"], "ready")
+            with tempfile.NamedTemporaryFile(suffix=".wav") as f:
+                f.write(b"fake audio")
+                f.flush()
+                with patch("stt_v2.decode", return_value=np.zeros(16000, dtype=np.float32)):
+                    response = client.post(
+                        "/v1/transcribe",
+                        files={"file": ("test.wav", b"fake audio", "audio/wav")}
+                    )
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()["text"], "سلام دنیا")
+            self.assertEqual(response.json()["status"], "ok")
+
+    def test_empty_and_missing_file(self):
+        with TestClient(create_app(STTService(FakeEngine()))) as client:
+            empty = client.post("/v1/transcribe", files={"file": ("empty.wav", b"", "audio/wav")})
+            missing = client.post("/v1/transcribe", files={})
+            self.assertEqual(empty.status_code, 422)
+            self.assertEqual(missing.status_code, 422)
+
+    def test_llm_payload_skips_no_speech(self):
+        self.assertIsNone(build_llm_payload({"status": "no_speech", "text": ""}))
+        result = {
+            "request_id": "test-id", "status": "ok", "language": "fa",
+            "text": "سلام دنیا", "validation_status": "no_warning",
+            "warnings": [], "low_confidence_words": [], "ambiguous_numbers": []
+        }
+        payload = build_llm_payload(result, source="audio_file")
+        self.assertEqual(payload["text"], "سلام دنیا")
+        self.assertEqual(payload["source"], "audio_file")
+
+
+if __name__ == "__main__":
+    unittest.main()

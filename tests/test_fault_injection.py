@@ -1,0 +1,182 @@
+import io
+from pathlib import Path
+import tempfile
+import wave
+
+from fastapi.testclient import TestClient
+import httpx
+
+from orchestrator.app import create_app
+from orchestrator.clients import ServiceClients
+from orchestrator.config import OrchestratorConfig
+from orchestrator.store import SessionStore
+
+
+def _dummy_wav_bytes() -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"\x00\x00" * 1600)
+    return buf.getvalue()
+
+
+def _build_orch(handler, tmp_dir: str, tts_fallback_enabled: bool = False):
+    cfg = OrchestratorConfig(
+        host="127.0.0.1",
+        port=8000,
+        log_level="WARNING",
+        session_db_path=Path(tmp_dir) / "sessions.db",
+        session_max_history_turns=5,
+        session_ttl_seconds=3600,
+        audio_cache_ttl_seconds=300,
+        stt_url="http://stt.local:8001",
+        llm_url="http://llm.local:8002",
+        tts_url="http://tts-remote.lan:8003",
+        tts_fallback_url="http://tts-local:8013",
+        tts_fallback_enabled=tts_fallback_enabled,
+        stt_timeout_seconds=10.0,
+        llm_timeout_seconds=10.0,
+        tts_timeout_seconds=5.0,
+        stt_api_token="",
+        llm_api_token="",
+        tts_api_token="secret-tts",
+        default_llm_pattern="single_call",
+    )
+    async_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    clients = ServiceClients(cfg, client=async_client)
+    store = SessionStore(cfg.session_db_path)
+    return create_app(config=cfg, clients=clients, store=store), store
+
+
+def test_e2e_happy_path_and_request_id_propagation():
+    seen_req_ids = []
+    seen_tts_auth = []
+    wav_out = _dummy_wav_bytes()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_req_ids.append(request.headers.get("x-request-id"))
+        if request.url.host == "stt.local":
+            return httpx.Response(
+                200,
+                json={
+                    "request_id": request.headers["x-request-id"],
+                    "text": "سه و نیم کیلومتر چند متر است",
+                    "raw_text": "سه و نیم کیلومتر چند متر است",
+                    "language": "fa",
+                    "status": "ok",
+                    "model": "small",
+                    "device": "cpu",
+                    "compute_type": "int8",
+                    "audio_seconds": 2.0,
+                    "validation_status": "no_warning",
+                    "warnings": [],
+                    "low_confidence_words": [],
+                    "ambiguous_numbers": [],
+                    "max_token_run": 1,
+                },
+            )
+        if request.url.host == "llm.local":
+            return httpx.Response(
+                200,
+                json={
+                    "request_id": request.headers["x-request-id"],
+                    "session_id": "s-e2e",
+                    "status": "ok",
+                    "language": "fa",
+                    "pattern": "tool_agent",
+                    "route": None,
+                    "text": "۳۵۰۰ متر است.",
+                    "spoken_text": "۳۵۰۰ متر است.",
+                    "requires_confirmation": False,
+                    "tool_calls": [{"name": "unit_conversion", "arguments": {}, "result": {"result": 3500}, "duration_ms": 0.2, "success": True}],
+                    "warnings": [],
+                    "error_code": None,
+                    "usage": {"input_tokens": 50, "output_tokens": 12, "api_calls": 2},
+                    "processing_time_ms": 120.0,
+                    "model_info": {"provider": "gemini", "model": "gemini-test"},
+                },
+            )
+        if request.url.host == "tts-remote.lan":
+            seen_tts_auth.append(request.headers.get("authorization"))
+            return httpx.Response(
+                200,
+                content=wav_out,
+                headers={
+                    "content-type": "audio/wav",
+                    "x-audio-duration-ms": "1200",
+                    "x-processing-time-ms": "85",
+                },
+            )
+        return httpx.Response(404)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        app, store = _build_orch(handler, tmp)
+        try:
+            with TestClient(app) as client:
+                resp = client.post(
+                    "/v1/voice/turn",
+                    files={"file": ("q.wav", wav_out, "audio/wav")},
+                    data={"session_id": "s-e2e", "pattern": "tool_agent"},
+                    headers={"X-Request-ID": "req-trace-99"},
+                )
+                assert resp.status_code == 200
+                body = resp.json()
+                assert body["status"] == "ok"
+                assert body["degraded_mode"] is False
+                assert body["llm"]["pattern"] == "tool_agent"
+                assert body["tts"]["audio_url"] == "/v1/audio/req-trace-99.wav"
+                assert all(rid == "req-trace-99" for rid in seen_req_ids)
+                assert seen_tts_auth == ["Bearer secret-tts"]
+
+                audio_resp = client.get(body["tts"]["audio_url"])
+                assert audio_resp.status_code == 200
+                assert audio_resp.headers["content-type"] == "audio/wav"
+        finally:
+            store.close()
+
+
+def test_remote_tts_unavailable_degrades_gracefully_and_uses_fallback():
+    wav_out = _dummy_wav_bytes()
+
+    def handler_no_fallback(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "stt.local":
+            return httpx.Response(200, json={"text": "سلام", "raw_text": "سلام", "status": "ok", "validation_status": "no_warning", "warnings": []})
+        if request.url.host == "llm.local":
+            return httpx.Response(200, json={"request_id": "r", "session_id": "s", "status": "ok", "language": "fa", "pattern": "single_call", "route": None, "text": "سلام کاربر", "spoken_text": "سلام کاربر", "requires_confirmation": False, "tool_calls": [], "warnings": [], "error_code": None, "usage": {"input_tokens": 5, "output_tokens": 4, "api_calls": 1}, "processing_time_ms": 10.0, "model_info": {"provider": "gemini", "model": "g"}})
+        raise httpx.ConnectError("Remote TTS offline")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        app, store = _build_orch(handler_no_fallback, tmp, tts_fallback_enabled=False)
+        try:
+            with TestClient(app) as client:
+                resp = client.post("/v1/voice/turn", files={"file": ("q.wav", wav_out, "audio/wav")})
+                assert resp.status_code == 200
+                body = resp.json()
+                assert body["status"] == "partial_ok"
+                assert body["degraded_mode"] is True
+                assert body["llm"]["text"] == "سلام کاربر"
+                assert body["tts"]["status"] == "unavailable"
+        finally:
+            store.close()
+
+    def handler_with_fallback(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "tts-remote.lan":
+            raise httpx.ConnectError("Remote TTS offline")
+        if request.url.host == "tts-local":
+            return httpx.Response(200, content=wav_out, headers={"content-type": "audio/wav", "x-audio-duration-ms": "500", "x-processing-time-ms": "40"})
+        return handler_no_fallback(request)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        app, store = _build_orch(handler_with_fallback, tmp, tts_fallback_enabled=True)
+        try:
+            with TestClient(app) as client:
+                resp = client.post("/v1/voice/turn", files={"file": ("q.wav", wav_out, "audio/wav")})
+                assert resp.status_code == 200
+                body = resp.json()
+                assert body["status"] == "ok"
+                assert body["decision"]["used_fallback"]["tts"] is True
+                assert "tts_fallback_used" in body["warnings"]
+        finally:
+            store.close()

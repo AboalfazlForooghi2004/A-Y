@@ -1,0 +1,49 @@
+"""Environment-based configuration for TerminalLLM service."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import os
+from pathlib import Path
+from dotenv import load_dotenv
+
+_ROOT_DIR = Path(__file__).resolve().parent.parent.parent
+_SERVICE_DIR = Path(__file__).resolve().parent
+
+# Load root .env if present; do not override explicitly passed env vars
+load_dotenv(_ROOT_DIR / ".env", override=False)
+
+
+@dataclass(frozen=True)
+class LLMConfig:
+    host: str
+    port: int
+    provider: str
+    gemini_api_key: str
+    gemini_model: str
+    timeout_seconds: float
+    max_retries: int
+    default_pattern: str
+    api_token: str
+    log_level: str
+
+    @classmethod
+    def from_env(cls) -> "LLMConfig":
+        default_pat = os.getenv("LLM_DEFAULT_PATTERN", "single_call").strip() or "single_call"
+        if default_pat not in ("single_call", "routing", "tool_agent"):
+            default_pat = "single_call"
+        api_key = (
+            os.getenv("GEMINI_API_KEY", "").strip()
+            or os.getenv("GOOGLE_API_KEY", "").strip()
+        )
+        return cls(
+            host=os.getenv("LLM_HOST", "127.0.0.1"),
+            port=int(os.getenv("LLM_PORT", "8002")),
+            provider=os.getenv("LLM_PROVIDER", "gemini").strip() or "gemini",
+            gemini_api_key=api_key,
+            gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash",
+            timeout_seconds=float(os.getenv("GEMINI_TIMEOUT_SECONDS", "30")),
+            max_retries=int(os.getenv("GEMINI_MAX_RETRIES", "2")),
+            default_pattern=default_pat,
+            api_token=os.getenv("LLM_API_TOKEN", "").strip(),
+            log_level=os.getenv("ORCHESTRATOR_LOG_LEVEL", "INFO"),
+        )

@@ -1,0 +1,29 @@
+{
+  "original_16k": {
+    "sample_rate_hz": 16000,
+    "samples": 111360,
+    "duration_s": 6.96,
+    "peak": 0.35999348759651184
+  },
+  "band_limited_8k": {
+    "sample_rate_hz": 8000,
+    "samples": 55680,
+    "duration_s": 6.96,
+    "peak": 0.34819936752319336
+  },
+  "naive_decimation_8k": {
+    "sample_rate_hz": 8000,
+    "samples": 55680,
+    "duration_s": 6.96,
+    "peak": 0.353578120470047
+  },
+  "versions": {
+    "librosa": "1.0.1",
+    "numpy": "2.5.5",
+    "soundfile": "0.14.0",
+    "matplotlib": "3.11.2"
+  },
+  "playback": {
+    "ffplay": "6.1.1-3ubuntu5"
+  }
+}

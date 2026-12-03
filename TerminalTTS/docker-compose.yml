@@ -1,0 +1,21 @@
+services:
+  tts:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: terminal-tts
+    ports:
+      - "${TTS_PORT:-8003}:8003"
+    environment:
+      TTS_HOST: "0.0.0.0"
+      TTS_PORT: "8003"
+      TTS_ENGINE: "${TTS_ENGINE:-piper}"
+      TTS_VOICE: "${TTS_VOICE:-fa_IR-gyro-medium}"
+      TTS_MODELS_DIR: "/app/models"
+      TTS_SPEED: "${TTS_SPEED:-1.0}"
+      TTS_AUTO_DOWNLOAD: "${TTS_AUTO_DOWNLOAD:-true}"
+      TTS_API_TOKEN: "${TTS_API_TOKEN:-}"
+      TTS_LOG_LEVEL: "${TTS_LOG_LEVEL:-INFO}"
+    volumes:
+      - ./models:/app/models
+    restart: unless-stopped

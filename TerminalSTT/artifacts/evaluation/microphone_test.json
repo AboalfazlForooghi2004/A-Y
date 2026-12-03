@@ -1,0 +1,47 @@
+{
+  "source": "microphone",
+  "status": "ok",
+  "validation_status": "needs_review",
+  "warnings": [
+    "low_word_confidence"
+  ],
+  "low_confidence_words": [
+    {
+      "word": "شاید",
+      "probability": 0.6749
+    },
+    {
+      "word": "خورجی",
+      "probability": 0.6938
+    },
+    {
+      "word": "آماده",
+      "probability": 0.7332
+    },
+    {
+      "word": "حسابل",
+      "probability": 0.558
+    },
+    {
+      "word": "این",
+      "probability": 0.6132
+    },
+    {
+      "word": "نهانه",
+      "probability": 0.6865
+    },
+    {
+      "word": "دمو",
+      "probability": 0.6869
+    },
+    {
+      "word": "عمل",
+      "probability": 0.6792
+    },
+    {
+      "word": "را",
+      "probability": 0.4558
+    }
+  ],
+  "note": "Microphone capture and processing worked, but the observed transcript quality was poor and should be re-tested with a clearer recording."
+}

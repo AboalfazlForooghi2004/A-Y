@@ -1,0 +1,31 @@
+{
+  "samples": 36,
+  "validation_status": {
+    "numeric": {
+      "needs_review": 12,
+      "no_warning": 6,
+      "no_transcript": 0
+    },
+    "original": {
+      "needs_review": 11,
+      "no_warning": 6,
+      "no_transcript": 1
+    }
+  },
+  "warning_distribution": {
+    "low_word_confidence": 23,
+    "consecutive_repetition": 1,
+    "ambiguous_numeric_format": 1
+  },
+  "issue_detection": {
+    "true_positives": 9,
+    "false_positives": 3,
+    "true_negatives": 5,
+    "false_negatives": 1,
+    "recall_pct": 90.0,
+    "coverage_pct": 33.33,
+    "issue_rate_among_unflagged_pct": 16.67
+  },
+  "confidence_threshold": 0.75,
+  "note": "Heuristic warning layer; not a calibrated confidence estimator."
+}

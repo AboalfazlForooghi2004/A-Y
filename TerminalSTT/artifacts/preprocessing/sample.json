@@ -1,0 +1,26 @@
+{
+  "dataset": "MahtaFetrat/GPTInformal-Persian",
+  "config": "default",
+  "split": "train",
+  "row_index": 0,
+  "license": "CC0-1.0",
+  "file": "1-0.wav",
+  "transcript": "این روزا تو ایران همه دارن از سیاست حرف می‌زنن .",
+  "reported_duration_s": 6.96,
+  "original_sample_rate_hz": 44100,
+  "source_samples": 306936,
+  "source_duration_s": 6.96,
+  "prepared_sample_rate_hz": 16000,
+  "prepared_samples": 111360,
+  "prepared_duration_s": 6.96,
+  "preparation": {
+    "library": "librosa",
+    "resampler": "soxr_hq",
+    "normalization": false
+  },
+  "sha256": {
+    "sample.json": "9b1441939a2f7370c45eb395ab28f53a3811797bcf928336d498f1f66ebf24b4",
+    "source_44100.wav": "8e1dfd7d3291cdb5b2bb6693c2a28ea83439b04027a4c2bb7634980e1469d9f4",
+    "input.wav": "cb15a2fcce489f4211ffac9719172556f3324b295226572c7f21f33f4dd17ebf"
+  }
+}

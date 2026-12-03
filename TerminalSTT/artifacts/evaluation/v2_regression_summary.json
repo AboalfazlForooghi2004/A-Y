@@ -1,0 +1,45 @@
+{
+  "normalization_unit_tests": {
+    "passed": 9,
+    "total": 9
+  },
+  "regression": {
+    "original": {
+      "samples": 18,
+      "raw_unchanged": 18,
+      "validation_unchanged": 18,
+      "normalized_samples": 0
+    },
+    "numeric": {
+      "samples": 18,
+      "raw_unchanged": 18,
+      "validation_unchanged": 18,
+      "normalized_samples": 0
+    }
+  },
+  "mock_llm_integration": {
+    "passed": 4,
+    "total": 4,
+    "cases": [
+      "clear speech",
+      "ambiguous numeric output",
+      "silence skipped",
+      "microphone needs review"
+    ]
+  },
+  "api_error_handling": {
+    "empty_audio": {
+      "http": 422,
+      "result": "passed"
+    },
+    "invalid_audio": {
+      "http": 422,
+      "result": "passed"
+    },
+    "missing_file": {
+      "http": 422,
+      "result": "passed"
+    }
+  },
+  "fresh_runtime_verification": "pending"
+}
