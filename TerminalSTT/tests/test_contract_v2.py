@@ -6,7 +6,7 @@ import tempfile
 import numpy as np
 from fastapi.testclient import TestClient
 
-from stt_v2 import GroqWhisperEngine, STTService, normalize, validate_transcription
+from stt_v2 import GroqWhisperEngine, STTService, normalize, speech_gain, validate_transcription
 from api_v2 import create_app
 from llm_client_v2 import build_llm_payload
 
@@ -52,6 +52,45 @@ class ContractV2Tests(unittest.TestCase):
         )
         self.assertEqual(result["validation_status"], "needs_review")
         self.assertIn("ambiguous_numeric_format", result["warnings"])
+
+    def test_audio_preprocessing_for_quiet_speech(self):
+        source = Path(__file__)
+        quiet = np.concatenate((np.zeros(1600), np.full(1600, 0.025))).astype(np.float32)
+        filtered = quiet.copy()
+        engine = FakeEngine()
+        with patch("stt_v2.decode", side_effect=[quiet, filtered]) as decode, patch.object(
+            engine, "recognize", wraps=engine.recognize
+        ) as recognize:
+            result = STTService(engine).transcribe(source, debug=True)
+
+        self.assertEqual(decode.call_count, 2)
+        decode.assert_called_with(source, highpass_hz=70)
+        model_audio = recognize.call_args.args[0]
+        self.assertEqual(model_audio.dtype, np.float32)
+        self.assertEqual(model_audio.size, quiet.size)
+        self.assertGreater(float(model_audio.max()), float(quiet.max()))
+        self.assertEqual(result["debug"]["preprocessing"]["highpass_hz"], 70)
+        self.assertGreater(result["debug"]["preprocessing"]["gain_db"], 0)
+        self.assertEqual(result["raw_text"], "سلام دنیا")
+
+    def test_audio_preprocessing_preserves_clear_audio_and_silence(self):
+        source = Path(__file__)
+        quiet = np.full(3200, 0.025, dtype=np.float32)
+        for samples, enabled in ((np.zeros_like(quiet), True), (quiet * 8, True), (quiet, False)):
+            engine = FakeEngine()
+            with self.subTest(enabled=enabled, peak=float(samples.max())), patch(
+                "stt_v2.decode", return_value=samples
+            ) as decode, patch.object(engine, "recognize", wraps=engine.recognize) as recognize:
+                result = STTService(engine, preprocess=enabled).transcribe(source, debug=True)
+                decode.assert_called_once_with(source)
+                self.assertIs(recognize.call_args.args[0], samples)
+                self.assertIsNone(result["debug"]["preprocessing"]["highpass_hz"])
+                self.assertEqual(result["debug"]["preprocessing"]["gain_db"], 0.0)
+
+        self.assertEqual(speech_gain(quiet), 1.0)
+        spiky = np.concatenate((np.zeros(1600), np.full(1600, 0.025))).astype(np.float32)
+        spiky[-1] = 0.75
+        self.assertLessEqual(speech_gain(spiky) * float(spiky.max()), 0.98)
 
     def test_api_lifecycle_and_transcription(self):
         service = STTService(FakeEngine())

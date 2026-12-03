@@ -21,16 +21,22 @@ MAX_SECONDS = 120
 MAX_BYTES = 20 * 1024 * 1024
 CONFIDENCE_THRESHOLD = 0.75
 DIGIT_MAP = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+SPEECH_HIGHPASS_HZ = 70
+QUIET_RMS = 0.10
+MIN_RMS = 0.002
 
 
-def decode(path: str | Path) -> np.ndarray:
-    """Decode the first audio stream to mono 16 kHz float32 PCM, without gain changes."""
+def decode(path: str | Path, *, highpass_hz: int | None = None) -> np.ndarray:
+    """Decode the first stream to 16 kHz mono float32 PCM, optionally filtering rumble."""
     path = Path(path)
     if not path.is_file() or not 0 < path.stat().st_size <= MAX_BYTES:
         raise ValueError("Audio must be a nonempty file of at most 20 MiB")
-    command = ["ffmpeg", "-nostdin", "-v", "error", "-i", str(path),
-               "-map", "0:a:0", "-vn", "-ac", "1", "-ar", str(SAMPLE_RATE),
-               "-t", str(MAX_SECONDS + 1), "-f", "f32le", "pipe:1"]
+    command = ["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:a:0", "-vn"]
+    if highpass_hz is not None:
+        command.extend(["-af", f"aformat=sample_fmts=flt:sample_rates={SAMPLE_RATE}:channel_layouts=mono,"
+                               f"highpass=f={highpass_hz}:p=2"])
+    command.extend(["-ac", "1", "-ar", str(SAMPLE_RATE),
+                    "-t", str(MAX_SECONDS + 1), "-f", "f32le", "pipe:1"])
     try:
         p = subprocess.run(command, capture_output=True, check=True, timeout=30)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
@@ -39,6 +45,27 @@ def decode(path: str | Path) -> np.ndarray:
     if not 0 < len(audio) <= SAMPLE_RATE * MAX_SECONDS or not np.isfinite(audio).all():
         raise ValueError("Audio must contain 0–120 seconds of finite samples")
     return audio
+
+
+def frame_rms_percentiles(audio: np.ndarray) -> tuple[float, float]:
+    frame_length = SAMPLE_RATE // 50  # 20 ms RMS frames.
+    complete_samples = len(audio) // frame_length * frame_length
+    frames = audio[:complete_samples].reshape(-1, frame_length) if complete_samples else audio.reshape(1, -1)
+    levels = np.sqrt(np.mean(np.square(frames, dtype=np.float64), axis=1))
+    quiet, loud = np.quantile(levels, (0.20, 0.90))
+    return float(quiet), float(loud)
+
+
+def speech_gain(audio: np.ndarray) -> float:
+    """Boost quiet, varying audio conservatively while preserving peak headroom."""
+    quiet, loud = frame_rms_percentiles(audio)
+    peak = float(np.max(np.abs(audio)))
+    headroom = 0.98 / peak if peak else 1.0
+    if loud < MIN_RMS or loud < 2 * quiet:
+        # Near-silence and roughly stationary noise should not be amplified.
+        return min(1.0, headroom)
+    boost = min(4.0, max(1.0, QUIET_RMS / loud))
+    return min(boost, headroom)
 
 
 def normalize(text: str) -> str:
@@ -212,8 +239,9 @@ class GroqWhisperEngine:
 
 
 class STTService:
-    def __init__(self, engine):
+    def __init__(self, engine, *, preprocess=True):
         self.engine = engine
+        self.preprocess = preprocess
         self.lock = threading.Lock()
 
     def transcribe(self, path, *, debug=False):
@@ -221,6 +249,15 @@ class STTService:
         start = time.perf_counter()
         audio = decode(path)
         decoded = time.perf_counter()
+        highpass_hz = None
+        gain = 1.0
+        if self.preprocess and MIN_RMS <= frame_rms_percentiles(audio)[1] < QUIET_RMS:
+            highpass_hz = SPEECH_HIGHPASS_HZ
+            audio = decode(path, highpass_hz=highpass_hz)
+            gain = speech_gain(audio)
+            if gain != 1.0:
+                audio *= gain
+        prepared = time.perf_counter()
         seconds = len(audio) / SAMPLE_RATE
         with self.lock:
             begun = time.perf_counter()
@@ -242,7 +279,8 @@ class STTService:
                   "audio_seconds": round(seconds, 4), "segments": segments,
                   **validation,
                   "timing": {"decode_seconds": round(decoded-start, 4),
-                             "queue_seconds": round(begun-decoded, 4),
+                             "preprocess_seconds": round(prepared-decoded, 4),
+                             "queue_seconds": round(begun-prepared, 4),
                              "asr_seconds": round(ended-begun, 4),
                              "total_seconds": round(elapsed, 4),
                              "rtf": round((ended-begun)/seconds, 4)}}
@@ -254,6 +292,8 @@ class STTService:
                 "input": {"filename": Path(path).name, "bytes": Path(path).stat().st_size},
                 "preprocessing": {"sample_rate_hz": SAMPLE_RATE, "channels": 1,
                                   "dtype": str(audio.dtype), "samples": int(audio.size),
+                                  "enabled": self.preprocess, "highpass_hz": highpass_hz,
+                                  "gain_db": round(20 * math.log10(gain), 2),
                                   "peak": float(np.max(np.abs(audio))),
                                   "rms": float(np.sqrt(np.mean(np.square(audio, dtype=np.float64))))},
                 "asr": {"segment_count": len(segments), "word_count": len(words),
@@ -262,8 +302,8 @@ class STTService:
                         "min_word_probability": min(probabilities) if probabilities else None},
                 "normalization": {"changed": text != raw},
                 "validation": {"confidence_threshold": CONFIDENCE_THRESHOLD},
-                "stage_seconds": {"preprocessing": round(decoded-start, 6),
-                                  "queue": round(begun-decoded, 6),
+                "stage_seconds": {"preprocessing": round(prepared-start, 6),
+                                  "queue": round(begun-prepared, 6),
                                   "asr_including_vad_and_word_alignment": round(ended-begun, 6),
                                   "normalization": round(normalized-normalize_started, 6),
                                   "validation_and_word_collection": round(validated-normalized, 6)}
@@ -273,12 +313,15 @@ class STTService:
 
 def configured_service():
     engine_kind = os.getenv("STT_ENGINE", "faster-whisper").strip().lower()
+    preprocess = os.getenv("STT_AUDIO_PREPROCESS", "true").strip().lower() in {"1", "true", "yes", "on"}
     if engine_kind == "groq":
         api_key = os.getenv("GROQ_API_KEY", "").strip()
         model_id = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo").strip() or "whisper-large-v3-turbo"
         timeout_s = float(os.getenv("GROQ_STT_TIMEOUT_SECONDS", "30"))
-        return STTService(GroqWhisperEngine(api_key=api_key, model_id=model_id, timeout_s=timeout_s))
+        return STTService(GroqWhisperEngine(api_key=api_key, model_id=model_id, timeout_s=timeout_s),
+                          preprocess=preprocess)
     device = os.getenv("STT_DEVICE", "cuda")
     engine = WhisperEngine(os.getenv("STT_MODEL", "turbo" if device == "cuda" else "small"),
-                           device, os.getenv("STT_COMPUTE", "float16" if device == "cuda" else "int8"))
-    return STTService(engine)
+                           device, os.getenv("STT_COMPUTE", "float16" if device == "cuda" else "int8"),
+                           threads=int(os.getenv("STT_THREADS", "4")))
+    return STTService(engine, preprocess=preprocess)
