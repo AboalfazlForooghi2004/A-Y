@@ -7,7 +7,7 @@ from ..gateway import GeminiGateway
 from ..schemas import LLMChatRequest, LLMChatResponse, ModelInfo, TokenUsage
 from ..speech_formatter import format_for_speech
 from ..tools.base import ToolRegistry
-from .base import BASE_SYSTEM_PROMPT, BaseLLMPattern, build_contents, build_stt_warning_note
+from .base import BaseLLMPattern, build_contents, build_stt_warning_note, build_system_prompt
 
 
 class SingleCallPattern(BaseLLMPattern):
@@ -20,7 +20,10 @@ class SingleCallPattern(BaseLLMPattern):
         tool_registry: ToolRegistry,
     ) -> LLMChatResponse:
         t0 = time.perf_counter()
-        system_prompt = BASE_SYSTEM_PROMPT + build_stt_warning_note(request.stt_metadata)
+        system_prompt = build_system_prompt(
+            build_stt_warning_note(request.stt_metadata),
+            employee_id=request.employee_id,
+        )
         contents = build_contents(request.history, request.text)
 
         res = await gateway.generate(

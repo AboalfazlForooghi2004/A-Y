@@ -21,7 +21,7 @@
         </div>
       </div>
 
-      <div class="chat-header-actions">
+      <div id="employeeActions" class="chat-header-actions hidden">
         <label class="mode-select-wrap" title="انتخاب صدای گوینده">
           <span>گوینده:</span>
           <select id="voiceSelect" class="mode-select">
@@ -30,19 +30,41 @@
           </select>
         </label>
         <button id="newChatBtn" class="btn-ghost" type="button">گفتگوی جدید</button>
+        <button id="employeeLogout" class="btn-ghost" type="button">خروج</button>
         <a href="/admin" class="btn-ghost nav-link">پنل فنی <span aria-hidden="true">↗</span></a>
       </div>
     </header>
 
     <main id="chatMessages" class="chat-messages">
-      <div id="emptyState" class="empty-state">
+      <form id="employeeLogin" class="employee-login" aria-labelledby="employeeLoginTitle">
+        <h2 id="employeeLoginTitle">ورود به دستیار کارکنان</h2>
+        <label for="employeeCode">کد کارمندی</label>
+        <input id="employeeCode" name="employee_id" inputmode="numeric" dir="ltr" maxlength="32" required />
+        <button id="employeeLoginButton" class="btn-mic" type="submit" disabled>ورود</button>
+        <p id="employeeLoginError" class="employee-error hidden" role="alert"></p>
+      </form>
+
+      <section id="employeeProfile" class="employee-profile hidden" aria-labelledby="employeeName">
+        <div>
+          <h2 id="employeeName"></h2>
+          <p id="employeeRole"></p>
+        </div>
+        <dl>
+          <div><dt>کد کارمندی</dt><dd id="employeeProfileCode"></dd></div>
+          <div><dt>مدیر مستقیم</dt><dd id="employeeManager"></dd></div>
+          <div><dt>ماندهٔ مرخصی</dt><dd id="employeeLeave"></dd></div>
+        </dl>
+        <p id="employeeLogoutError" class="employee-error hidden" role="alert"></p>
+      </section>
+
+      <div id="emptyState" class="empty-state hidden">
         <div class="empty-icon" aria-hidden="true"><span class="voice-wave"><i></i><i></i><i></i><i></i><i></i></span></div>
         <h2>سلام! چطور می‌توانم کمکتان کنم؟</h2>
         <p>صدایتان را ضبط کنید یا یک فایل صوتی بفرستید.</p>
       </div>
     </main>
 
-    <footer class="chat-composer">
+    <footer id="employeeComposer" class="chat-composer hidden">
       <div class="composer-row">
         <button id="recordBtn" class="btn-mic" type="button">
           <span class="mic-icon" aria-hidden="true"></span>

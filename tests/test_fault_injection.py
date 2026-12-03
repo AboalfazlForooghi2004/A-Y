@@ -49,11 +49,30 @@ def _build_orch(handler, tmp_dir: str, tts_fallback_enabled: bool = False):
         gemini_model="gemini-test",
         default_tts_voice="male",
     )
-    async_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    def handle_with_employee_session(request: httpx.Request) -> httpx.Response:
+        if request.url.path != "/v1/hr/session":
+            return handler(request)
+        if request.method == "POST":
+            employee = json.loads(request.content)["employee_id"]
+            if employee not in ("1042", "1085"):
+                return httpx.Response(401, json={"detail": "Invalid employee code"})
+            return httpx.Response(200, json={"token": f"token-{employee}"})
+        token = request.headers.get("X-Employee-Session", "")
+        if token in ("token-1042", "token-1085"):
+            return httpx.Response(200, json={"employee_id": token.removeprefix("token-")})
+        return httpx.Response(401, json={"detail": "Employee sign-in required"})
+
+    async_client = httpx.AsyncClient(transport=httpx.MockTransport(handle_with_employee_session))
     clients = ServiceClients(cfg, client=async_client)
     planner = OrchestratorPlanner(cfg, client=async_client)
     store = SessionStore(cfg.session_db_path)
     return create_app(config=cfg, clients=clients, store=store, planner=planner), store
+
+
+def _sign_in(client, employee_id="1042"):
+    response = client.post("/v1/employee/session", json={"employee_id": employee_id})
+    assert response.status_code == 204
+    assert "HttpOnly" in response.headers["Set-Cookie"]
 
 
 def test_e2e_happy_path_and_request_id_propagation():
@@ -151,11 +170,15 @@ def test_e2e_happy_path_and_request_id_propagation():
         app, store = _build_orch(handler, tmp)
         try:
             with TestClient(app) as client:
+                assert client.get("/v1/employee/session").status_code == 401
+                assert client.post("/v1/employee/session", json={"employee_id": "0000"}).status_code == 401
+                assert client.post("/v1/voice/turn", files={"file": ("q.wav", wav_out, "audio/wav")}).status_code == 401
+                _sign_in(client)
                 resp = client.post(
                     "/v1/voice/turn",
                     files={"file": ("q.wav", wav_out, "audio/wav")},
-                    data={"session_id": "s-e2e", "pattern": "auto", "voice": "female"},
-                    headers={"X-Request-ID": "req-trace-99"},
+                    data={"session_id": "s-e2e", "pattern": "auto", "voice": "female", "employee_id": "1085"},
+                    headers={"X-Request-ID": "req-trace-99", "X-Employee-ID": "1085", "X-Idempotency-Key": "retry"},
                 )
                 assert resp.status_code == 200
                 body = resp.json()
@@ -165,6 +188,7 @@ def test_e2e_happy_path_and_request_id_propagation():
                 assert body["planner"]["recommended_pattern"] == "tool_agent"
                 assert seen_llm_payloads[0]["text"] == "سه و نیم کیلومتر چند متر است؟"
                 assert seen_llm_payloads[0]["pattern"] == "tool_agent"
+                assert seen_llm_payloads[0]["employee_id"] == "1042"
                 assert body["llm"]["pattern"] == "tool_agent"
                 assert body["llm"]["text"] == "۳۵۰۰ متر است."
                 assert seen_tts_voices == ["female"]
@@ -192,6 +216,21 @@ def test_e2e_happy_path_and_request_id_propagation():
                 assert traces[0]["request_id"] == "req-trace-99"
                 assert [s["key"] for s in traces[0]["steps"]] == ["upload", "stt", "decision", "llm", "tts"]
                 assert all(s["status"] in ("ok", "warn") for s in traces[0]["steps"])
+                assert len(client.get("/v1/sessions/s-e2e").json()["messages"]) == 2
+                _sign_in(client, "1085")
+                assert client.get("/v1/employee/session").json()["employee_id"] == "1085"
+                assert client.get("/v1/sessions/s-e2e").json()["messages"] == []
+                assert client.get("/v1/admin/traces").json()["traces"] == []
+                assert client.get(body["tts"]["audio_url"]).status_code == 404
+                second = client.post(
+                    "/v1/voice/turn",
+                    files={"file": ("q.wav", wav_out, "audio/wav")},
+                    data={"session_id": "s-e2e"},
+                    headers={"X-Request-ID": "req-trace-99", "X-Idempotency-Key": "retry"},
+                )
+                assert second.status_code == 200 and not second.json().get("idempotent_replay")
+                assert seen_llm_payloads[1]["employee_id"] == "1085"
+                assert seen_llm_payloads[1]["history"] == []
         finally:
             store.close()
 
@@ -210,6 +249,7 @@ def test_remote_tts_unavailable_degrades_gracefully_and_uses_fallback():
         app, store = _build_orch(handler_no_fallback, tmp, tts_fallback_enabled=False)
         try:
             with TestClient(app) as client:
+                _sign_in(client)
                 resp = client.post("/v1/voice/turn", files={"file": ("q.wav", wav_out, "audio/wav")})
                 assert resp.status_code == 200
                 body = resp.json()
@@ -231,6 +271,7 @@ def test_remote_tts_unavailable_degrades_gracefully_and_uses_fallback():
         app, store = _build_orch(handler_with_fallback, tmp, tts_fallback_enabled=True)
         try:
             with TestClient(app) as client:
+                _sign_in(client)
                 resp = client.post("/v1/voice/turn", files={"file": ("q.wav", wav_out, "audio/wav")})
                 assert resp.status_code == 200
                 body = resp.json()

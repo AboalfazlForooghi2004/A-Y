@@ -113,7 +113,7 @@ def create_app(service=None):
             "model": engine.model_id,
             "device": engine.device,
             "model_info": {
-                "provider": "faster-whisper",
+                "provider": getattr(engine, "provider", "faster-whisper"),
                 "model": engine.model_id,
                 "device": engine.device,
                 "compute_type": getattr(engine, "compute_type", None),
@@ -168,7 +168,7 @@ def create_app(service=None):
                     **result,
                     "processing_time_ms": total_ms,
                     "model_info": {
-                        "provider": "faster-whisper",
+                        "provider": getattr(engine, "provider", "faster-whisper"),
                         "model": engine.model_id,
                         "device": engine.device,
                         "compute_type": getattr(engine, "compute_type", None),

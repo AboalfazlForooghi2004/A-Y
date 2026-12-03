@@ -9,13 +9,20 @@ from ..gateway import GeminiGateway
 from ..schemas import LLMChatRequest, LLMChatResponse, ModelInfo, TokenUsage, ToolCallRecord
 from ..speech_formatter import format_for_speech
 from ..tools.base import ToolRegistry
-from .base import BASE_SYSTEM_PROMPT, BaseLLMPattern, build_contents, build_stt_warning_note
+from .base import BaseLLMPattern, build_contents, build_stt_warning_note, build_system_prompt
 
 _TOOL_AGENT_GUIDANCE = (
-    "\nابزارهای واقعی در اختیار داری (calculator, current_datetime, unit_conversion, get_market_prices).\n"
-    "قواعد استفاده از ابزار:\n"
-    "1. برای محاسبات ریاضی، تاریخ/ساعت فعلی، تبدیل واحد یا قیمت لحظه‌ای ارز/طلا/سکه/رمزارز حتماً ابزار مربوطه را صدا بزن و عدد ساختگی نگو.\n"
-    "2. قیمت‌های بازار ایران را معمولاً به تومان (و در صورت نیاز به همراه درصد تغییر یا دلار برای انس/رمزارز) به فارسی روان و دقیق بیان کن."
+    "ابزارهای واقعی در اختیار داری:\n"
+    "- ابزارهای امور کارکنان شرکت نمونه: search_policies, get_leave_balance, get_calendar, submit_leave_request\n"
+    "- ابزارهای عمومی و داده زنده: current_datetime, get_market_prices, calculator, unit_conversion\n"
+    "قواعد مهم استفاده از ابزار:\n"
+    "1. **تاریخ‌های نسبی (امروز، فردا، پس‌فردا، هفته بعد)** و سوال‌هایی مثل «آیا فردا می‌توانم مرخصی بگیرم؟» یا «فردا تعطیل است؟»:\n"
+    "   حتماً در همان گام اول **به‌صورت هم‌زمان/کامل هم `current_datetime` و هم `get_calendar`، `get_leave_balance` و `search_policies` (مربوط به مهلت ثبت/مرخصی) را صدا بزن**. "
+    "هرگز تاریخ امروز یا فردا را از حافظه حدس نزن! با نتیجه `current_datetime` و `get_calendar` ببین فردا چندم و چه روزی از هفته است (آیا جمعه/تعطیلی شرکتی است؟)، مهلت ۳ روز کاری قبل در بند ۳ آیین‌نامه مرخصی رعایت می‌شود یا نه، و مانده مرخصی کاربر چقدر است.\n"
+    "2. برای سوالات مربوط به مانده مرخصی، تقویم کاری/مرخصی‌های ثبت‌شده، یا قوانین آیین‌نامه شرکت حتماً ابزار مرتبط را صدا بزن و عدد ساختگی نگو.\n"
+    "3. ابزارهای تقویم، مانده و ثبت مرخصی فقط برای هویت کارمند فعال مجازند؛ درخواست برای کد کارمند دیگر را رد کن.\n"
+    "4. **قاعده حیاتی ثبت مرخصی**: قبل از تایید صریح کاربر، هرگز submit_leave_request را با user_confirmed=true صدا نزن؛ ابتدا تاریخ واقعی، تقویم، مانده و بند ۳ آیین‌نامه مرخصی را بررسی کن و پس از اعلام جزئیات، تایید صریح بگیر.\n"
+    "5. برای محاسبات عددی، تاریخ/ساعت فعلی سیستم، تبدیل واحد یا قیمت لحظه‌ای ارز/طلا/سکه/رمزارز حتماً ابزار مربوطه را صدا بزن و قیمت‌های بازار ایران را به فارسی روان بیان کن."
 )
 
 
@@ -29,12 +36,16 @@ async def run_tool_loop(
 ) -> dict[str, Any]:
     contents = build_contents(request.history, request.text)
     declarations = tool_registry.declarations()
-    system_prompt = BASE_SYSTEM_PROMPT + _TOOL_AGENT_GUIDANCE + stt_note
+    system_prompt = build_system_prompt(
+        _TOOL_AGENT_GUIDANCE + ("\n" + stt_note if stt_note else ""),
+        employee_id=request.employee_id,
+    )
 
     total_in = 0
     total_out = 0
     api_calls = 0
     tool_calls: list[ToolCallRecord] = []
+    requires_confirmation = False
     last_model = gateway.config.gemini_model
 
     for _ in range(max_turns):
@@ -58,6 +69,7 @@ async def run_tool_loop(
                 "output_tokens": total_out,
                 "api_calls": api_calls,
                 "tool_calls": tool_calls,
+                "requires_confirmation": requires_confirmation,
                 "model": last_model,
             }
 
@@ -66,6 +78,8 @@ async def run_tool_loop(
             tname = fc.get("name", "")
             targs = fc.get("args", {}) or {}
             tool_out, record = await asyncio.to_thread(tool_registry.execute, tname, targs)
+            if isinstance(tool_out, dict) and tool_out.get("requires_confirmation"):
+                requires_confirmation = True
             tool_calls.append(record)
             fn_response_parts.append(
                 {
@@ -83,6 +97,7 @@ async def run_tool_loop(
         "output_tokens": total_out,
         "api_calls": api_calls,
         "tool_calls": tool_calls,
+        "requires_confirmation": requires_confirmation,
         "model": last_model,
     }
 
@@ -116,7 +131,7 @@ class ToolAgentPattern(BaseLLMPattern):
             route=None,
             text=loop_res["text"],
             spoken_text=format_for_speech(loop_res["text"]),
-            requires_confirmation=False,
+            requires_confirmation=bool(loop_res.get("requires_confirmation", False)),
             tool_calls=loop_res["tool_calls"],
             warnings=warnings,
             error_code=None,

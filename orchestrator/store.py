@@ -227,17 +227,17 @@ class TraceStore:
 
     def __init__(self, max_items: int = 50):
         self._lock = threading.Lock()
-        self._items: deque[dict[str, Any]] = deque(maxlen=max_items)
+        self._items: deque[tuple[str, dict[str, Any]]] = deque(maxlen=max_items)
 
-    def record(self, trace: dict[str, Any]) -> None:
+    def record(self, trace: dict[str, Any], *, scope: str) -> None:
         entry = {
             "recorded_at": datetime.now(timezone.utc).isoformat(),
             **trace,
         }
         with self._lock:
-            self._items.appendleft(entry)
+            self._items.appendleft((scope, entry))
 
-    def list_recent(self, limit: int = 25) -> list[dict[str, Any]]:
+    def list_recent(self, *, scope: str, limit: int = 25) -> list[dict[str, Any]]:
         with self._lock:
-            return list(self._items)[:limit]
+            return [entry for owner, entry in self._items if owner == scope][:limit]
 

@@ -21,9 +21,19 @@ def test_normalize_markdown_units_and_dates():
 
 
 def test_4322_method_and_leading_zeros():
-    assert normalize_for_speech("شماره 09123456789") == "شماره صفر نهصد و دوازده، سیصد و چهل و پنج، شصت و هفت، هشتاد و نه"
-    assert normalize_for_speech("تلفن 0901-005-07-00") == "تلفن صفر نهصد و یک، صفر صفر پنج، صفر هفت، صفر صفر"
-    assert normalize_for_speech("کد 0047") == "کد صفر صفر چهل و هفت"
-    assert normalize_for_speech("عدد 10.05") == "عدد ده ممیز صفر پنج"
-    assert normalize_for_speech("کد ملی 0012345678") == "کد ملی صفر صفر یک، دویست و سی و چهار، پنجاه و شش، هفتاد و هشت"
+    assert normalize_for_speech("شماره 09123456789") == "شماره صفر، نهصد و دوازده، سیصد و چهل و پنج، شصت و هفت، هشتاد و نُه"
+    assert normalize_for_speech("تلفن 0901-005-07-00") == "تلفن صفر، نهصد و یک، صفر، صفر، پنج، صفر، هفت، صفر، صفر"
+    assert normalize_for_speech("+98 912 000 00 00") == "صفر، نهصد و دوازده، صفر، صفر، صفر، صفر، صفر، صفر، صفر"
+    assert normalize_for_speech("کد 0047") == "کد صفر، صفر، چهل و هفت"
+    assert normalize_for_speech("عدد 10.05") == "عدد ده ممیز صفر، پنج"
+    assert normalize_for_speech("کد ملی 0012345678") == "کد ملی صفر، صفر، یک، دویست و سی و چهار، پنجاه و شش، هفتاد و هشت"
+
+
+def test_cardinal_vs_phone_and_digit_9():
+    assert normalize_for_speech("قیمت 12000000 تومان") == "قیمت دوازده میلیون تومان"
+    assert normalize_for_speech("مبلغ 12,000,000 تومان") == "مبلغ دوازده میلیون تومان"
+    assert normalize_for_speech("عدد 12000000000") == "عدد دوازده میلیارد"
+    assert normalize_for_speech("شماره 9") == "شماره نُه"
+    assert normalize_for_speech("شماره 9123456789") == "شماره نهصد و دوازده، سیصد و چهل و پنج، شصت و هفت، هشتاد و نُه"
+
 

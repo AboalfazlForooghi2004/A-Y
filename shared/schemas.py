@@ -82,12 +82,20 @@ class ChatMessage(BaseModel):
     content: str
 
 
+EMPLOYEE_SESSION_SECONDS = 8 * 60 * 60
+
+
+class EmployeeLoginRequest(BaseModel):
+    employee_id: str = Field(min_length=1, max_length=32)
+
+
 class LLMChatRequest(BaseModel):
     request_id: str
     session_id: str
     text: str = Field(..., min_length=1)
     language: str = "fa"
     pattern: LLMPattern | None = None
+    employee_id: str | None = None
     stt_metadata: STTMetadata | None = None
     history: list[ChatMessage] = Field(default_factory=list)
 

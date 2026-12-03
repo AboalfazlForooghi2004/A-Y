@@ -3,13 +3,15 @@ from __future__ import annotations
 
 import base64
 from contextlib import asynccontextmanager
+from functools import partial
+import json
 from pathlib import Path
 import sys
 import time
 import uuid
 
-from fastapi import FastAPI, File, Form, Header, HTTPException, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import Cookie, Depends, FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 _ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -18,7 +20,7 @@ if str(_ROOT_DIR) not in sys.path:
 
 from shared.logging_utils import configure_logging, request_id_var  # noqa: E402
 from shared.metrics import collect_system_metrics  # noqa: E402
-from shared.schemas import HealthResponse  # noqa: E402
+from shared.schemas import EMPLOYEE_SESSION_SECONDS, EmployeeLoginRequest, HealthResponse  # noqa: E402
 
 from .clients import DownstreamError, ServiceClients  # noqa: E402
 from .config import OrchestratorConfig  # noqa: E402
@@ -28,6 +30,11 @@ from .store import AudioCache, SessionStore, TraceStore  # noqa: E402
 
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
 _MAX_AUDIO_BYTES = 20 * 1024 * 1024
+_EMPLOYEE_COOKIE = "employee_session"
+
+
+def _employee_key(employee_id: str, *parts: str) -> str:
+    return json.dumps([employee_id, *parts], separators=(",", ":"))
 
 
 def create_app(
@@ -96,21 +103,64 @@ def create_app(
             "services": services,
         }
 
+    async def call_employee_service(method: str, **kwargs) -> dict:
+        try:
+            return await app.state.clients.employee_session(method, **kwargs)
+        except DownstreamError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+    async def require_employee(
+        token: str | None = Cookie(default=None, alias=_EMPLOYEE_COOKIE),
+    ) -> tuple[str, dict]:
+        if not token:
+            raise HTTPException(status_code=401, detail="Employee sign-in required")
+        return token, await call_employee_service("GET", token=token)
+
+    @app.post("/v1/employee/session", status_code=204)
+    async def sign_in(payload: EmployeeLoginRequest, request: Request, response: Response) -> None:
+        result = await call_employee_service("POST", employee_id=payload.employee_id)
+        response.headers["Cache-Control"] = "no-store"
+        response.set_cookie(
+            _EMPLOYEE_COOKIE,
+            result["token"],
+            max_age=EMPLOYEE_SESSION_SECONDS,
+            httponly=True,
+            secure=request.url.scheme == "https",
+            samesite="strict",
+        )
+
+    @app.get("/v1/employee/session")
+    async def current_employee(response: Response, auth: tuple[str, dict] = Depends(require_employee)) -> dict:
+        response.headers["Cache-Control"] = "no-store"
+        return auth[1]
+
+    @app.delete("/v1/employee/session", status_code=204)
+    async def sign_out(
+        response: Response, token: str | None = Cookie(default=None, alias=_EMPLOYEE_COOKIE)
+    ) -> None:
+        if token:
+            await call_employee_service("DELETE", token=token)
+        response.headers["Cache-Control"] = "no-store"
+        response.delete_cookie(_EMPLOYEE_COOKIE)
+
     @app.get("/v1/sessions/{session_id}")
-    def get_session(session_id: str) -> dict:
-        return app.state.store.get_session_summary(session_id)
+    def get_session(session_id: str, response: Response, auth: tuple[str, dict] = Depends(require_employee)) -> dict:
+        response.headers["Cache-Control"] = "no-store"
+        session = app.state.store.get_session_summary(_employee_key(auth[1]["employee_id"], session_id))
+        return {**session, "session_id": session_id}
 
     @app.get("/v1/admin/traces")
-    def get_admin_traces(limit: int = 25) -> dict:
-        return {"traces": app.state.traces.list_recent(limit=max(1, min(limit, 50)))}
+    def get_admin_traces(response: Response, limit: int = 25, auth: tuple[str, dict] = Depends(require_employee)) -> dict:
+        response.headers["Cache-Control"] = "no-store"
+        return {"traces": app.state.traces.list_recent(scope=auth[1]["employee_id"], limit=max(1, min(limit, 50)))}
 
     @app.get("/v1/audio/{audio_id}")
-    def get_audio(audio_id: str) -> Response:
+    def get_audio(audio_id: str, auth: tuple[str, dict] = Depends(require_employee)) -> Response:
         clean_id = audio_id.removesuffix(".wav")
-        wav_bytes = app.state.audio_cache.get(clean_id)
+        wav_bytes = app.state.audio_cache.get(_employee_key(auth[1]["employee_id"], clean_id))
         if not wav_bytes:
             raise HTTPException(status_code=404, detail="Audio not found or expired")
-        return Response(content=wav_bytes, media_type="audio/wav")
+        return Response(content=wav_bytes, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
     @app.post("/v1/voice/turn")
     async def voice_turn(
@@ -123,21 +173,29 @@ def create_app(
         include_audio_base64: bool = Form(default=False),
         x_request_id: str | None = Header(default=None),
         x_idempotency_key: str | None = Header(default=None),
+        auth: tuple[str, dict] = Depends(require_employee),
     ) -> dict:
         req_id = (x_request_id or "").strip() or str(uuid.uuid4())
         sess_id = (session_id or "").strip() or f"sess-{uuid.uuid4().hex[:12]}"
+        employee_token, employee = auth
+        employee_id = employee["employee_id"]
+        session_key = _employee_key(employee_id, sess_id)
+        retry_key = (x_idempotency_key or "").strip()
+        idempotency_key = _employee_key(employee_id, sess_id, retry_key) if retry_key else None
+        record_trace = partial(app.state.traces.record, scope=employee_id)
         raw_pattern = (pattern or "auto").strip()
         if raw_pattern not in ("auto", "single_call", "routing", "tool_agent"):
             raise HTTPException(status_code=422, detail=f"Invalid pattern: {raw_pattern}")
         chosen_voice = (voice or "").strip() or app.state.config.default_tts_voice
         response.headers["X-Request-ID"] = req_id
+        response.headers["Cache-Control"] = "no-store"
 
         tok = request_id_var.set(req_id)
         e2e_start = time.perf_counter()
         try:
             # Check idempotency cache first
-            if x_idempotency_key:
-                cached = app.state.store.get_idempotent_response(x_idempotency_key.strip())
+            if idempotency_key:
+                cached = app.state.store.get_idempotent_response(idempotency_key)
                 if cached is not None:
                     return {**cached, "idempotent_replay": True}
 
@@ -157,7 +215,7 @@ def create_app(
                     request_id=req_id,
                 )
             except DownstreamError as exc:
-                app.state.traces.record(
+                record_trace(
                     {
                         "request_id": req_id,
                         "session_id": sess_id,
@@ -187,7 +245,7 @@ def create_app(
                 tts_ms = round((time.perf_counter() - t_tts0) * 1000.0, 2) if tts_data else 0.0
                 if tts_warn:
                     warnings.append(tts_warn)
-                tts_block = _package_tts(app.state.audio_cache, req_id, tts_data, include_audio_base64)
+                tts_block = _package_tts(app.state.audio_cache, employee_id, req_id, tts_data, include_audio_base64)
                 e2e_ms = round((time.perf_counter() - e2e_start) * 1000.0, 2)
                 status_val = "no_speech" if decision.action == "re_record" else "clarification_required"
                 out = {
@@ -215,7 +273,7 @@ def create_app(
                         "end_to_end": e2e_ms,
                     },
                 }
-                app.state.traces.record(
+                record_trace(
                     {
                         **out,
                         "steps": _build_steps(
@@ -231,7 +289,7 @@ def create_app(
                 return out
 
             # 3. Orchestrator LLM (Repairs STT text & chooses AI plan automatically)
-            history = app.state.store.get_history(sess_id)
+            history = app.state.store.get_history(session_key)
             plan = await app.state.planner.plan_and_repair(
                 stt_text=stt_res["text"],
                 history=history,
@@ -258,10 +316,13 @@ def create_app(
                 "stt_metadata": None,
                 "history": history,
             }
+            llm_req["employee_id"] = employee_id
 
             t_llm0 = time.perf_counter()
             try:
-                llm_res = await app.state.clients.chat(payload=llm_req, request_id=req_id)
+                llm_res = await app.state.clients.chat(
+                    payload=llm_req, request_id=req_id, employee_session=employee_token
+                )
             except DownstreamError as exc:
                 e2e_ms = round((time.perf_counter() - e2e_start) * 1000.0, 2)
                 err_out = {
@@ -279,7 +340,7 @@ def create_app(
                     "error_code": exc.code,
                     "timing_ms": {"stt": stt_ms, "planner": plan.latency_ms, "llm": round((time.perf_counter() - t_llm0) * 1000.0, 2), "tts": 0.0, "end_to_end": e2e_ms},
                 }
-                app.state.traces.record(
+                record_trace(
                     {
                         **err_out,
                         "steps": _build_steps(upload="ok", stt="ok", decision="ok", llm="fail", tts="skipped", decision_detail=f"{chosen_pattern}: {plan.reason}", llm_detail=str(exc)),
@@ -305,7 +366,7 @@ def create_app(
                     "error_code": llm_res.get("error_code"),
                     "timing_ms": {"stt": stt_ms, "planner": plan.latency_ms, "llm": llm_ms, "tts": 0.0, "end_to_end": e2e_ms},
                 }
-                app.state.traces.record(
+                record_trace(
                     {
                         **err_out,
                         "steps": _build_steps(upload="ok", stt="ok", decision="ok", llm="fail", tts="skipped", decision_detail=f"{chosen_pattern}: {plan.reason}", llm_detail=str(llm_res.get("error_code"))),
@@ -315,7 +376,7 @@ def create_app(
 
             # Save conversation turn in SQLite Session Store
             app.state.store.append_turn(
-                session_id=sess_id,
+                session_id=session_key,
                 request_id=req_id,
                 user_text=plan.fixed_text,
                 assistant_text=llm_res["text"],
@@ -345,7 +406,7 @@ def create_app(
             if used_tts_fb:
                 warnings.append("tts_fallback_used")
 
-            tts_block = _package_tts(app.state.audio_cache, req_id, tts_data, include_audio_base64)
+            tts_block = _package_tts(app.state.audio_cache, employee_id, req_id, tts_data, include_audio_base64)
             e2e_ms = round((time.perf_counter() - e2e_start) * 1000.0, 2)
             overhead_ms = round(max(0.0, e2e_ms - stt_ms - plan.latency_ms - llm_ms - tts_ms), 2)
 
@@ -379,14 +440,14 @@ def create_app(
                 },
             }
             app.state.store.save_request(
-                request_id=req_id,
-                session_id=sess_id,
-                idempotency_key=x_idempotency_key.strip() if x_idempotency_key else None,
+                request_id=_employee_key(employee_id, req_id),
+                session_id=session_key,
+                idempotency_key=idempotency_key,
                 pattern=llm_res.get("pattern", chosen_pattern),
                 status=final_status,
                 response_data=out,
             )
-            app.state.traces.record(
+            record_trace(
                 {
                     **out,
                     "steps": _build_steps(
@@ -422,7 +483,13 @@ def create_app(
             return FileResponse(str(_STATIC_DIR / "index.html"))
 
         @app.get("/admin", include_in_schema=False)
-        def admin_view():
+        async def admin_view(token: str | None = Cookie(default=None, alias=_EMPLOYEE_COOKIE)):
+            try:
+                await require_employee(token)
+            except HTTPException as exc:
+                if exc.status_code == 401:
+                    return RedirectResponse("/", status_code=303)
+                raise
             return FileResponse(str(_STATIC_DIR / "admin.html"))
 
     return app
@@ -471,7 +538,7 @@ def _compact_stt(stt_res: dict, fixed_text: str | None = None) -> dict:
     }
 
 
-def _package_tts(cache: AudioCache, req_id: str, tts_data: dict | None, include_b64: bool) -> dict:
+def _package_tts(cache: AudioCache, employee_id: str, req_id: str, tts_data: dict | None, include_b64: bool) -> dict:
     if not tts_data or not tts_data.get("wav_bytes"):
         return {
             "status": "unavailable",
@@ -483,7 +550,7 @@ def _package_tts(cache: AudioCache, req_id: str, tts_data: dict | None, include_
             "model_info": None,
         }
     wav_bytes: bytes = tts_data["wav_bytes"]
-    cache.put(req_id, wav_bytes)
+    cache.put(_employee_key(employee_id, req_id), wav_bytes)
     return {
         "status": "ok",
         "audio_url": f"/v1/audio/{req_id}.wav",

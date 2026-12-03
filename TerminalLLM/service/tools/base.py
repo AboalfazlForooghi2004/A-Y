@@ -59,6 +59,12 @@ class ToolRegistry:
 
 def build_default_registry() -> ToolRegistry:
     from .calculator import CalculatorTool
+    from .company_hr import (
+        GetCalendarTool,
+        GetLeaveBalanceTool,
+        SearchPoliciesTool,
+        SubmitLeaveRequestTool,
+    )
     from .datetime_tool import CurrentDateTimeTool
     from .market_prices import MarketPricesTool
     from .unit_converter import UnitConversionTool
@@ -68,4 +74,8 @@ def build_default_registry() -> ToolRegistry:
     reg.register(CurrentDateTimeTool())
     reg.register(UnitConversionTool())
     reg.register(MarketPricesTool())
+    reg.register(SearchPoliciesTool())
+    reg.register(GetLeaveBalanceTool())
+    reg.register(GetCalendarTool())
+    reg.register(SubmitLeaveRequestTool())
     return reg

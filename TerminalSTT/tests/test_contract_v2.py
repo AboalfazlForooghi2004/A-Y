@@ -6,7 +6,7 @@ import tempfile
 import numpy as np
 from fastapi.testclient import TestClient
 
-from stt_v2 import STTService, normalize, validate_transcription
+from stt_v2 import GroqWhisperEngine, STTService, normalize, validate_transcription
 from api_v2 import create_app
 from llm_client_v2 import build_llm_payload
 
@@ -88,6 +88,36 @@ class ContractV2Tests(unittest.TestCase):
         payload = build_llm_payload(result, source="audio_file")
         self.assertEqual(payload["text"], "سلام دنیا")
         self.assertEqual(payload["source"], "audio_file")
+
+    def test_groq_whisper_engine_recognize(self):
+        fake_resp = type("FakeResp", (), {
+            "raise_for_status": lambda self: None,
+            "json": lambda self: {
+                "text": "قیمت دلار چند است",
+                "words": [
+                    {"word": "قیمت", "start": 0.0, "end": 0.3},
+                    {"word": "دلار", "start": 0.3, "end": 0.7},
+                ],
+                "segments": [
+                    {
+                        "start": 0.0,
+                        "end": 0.8,
+                        "text": "قیمت دلار چند است",
+                        "avg_logprob": -0.15,
+                        "no_speech_prob": 0.01,
+                        "compression_ratio": 1.0,
+                    }
+                ],
+            },
+        })()
+        engine = GroqWhisperEngine(api_key="test-groq-key", model_id="whisper-large-v3-turbo")
+        with patch("stt_v2.httpx.post", return_value=fake_resp) as mock_post:
+            text, rows = engine.recognize(np.zeros(16000, dtype=np.float32))
+        self.assertEqual(text, "قیمت دلار چند است")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(len(rows[0]["words"]), 2)
+        self.assertGreater(rows[0]["words"][0]["probability"], 0.8)
+        self.assertEqual(mock_post.call_args.kwargs["data"]["model"], "whisper-large-v3-turbo")
 
 
 if __name__ == "__main__":

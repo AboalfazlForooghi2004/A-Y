@@ -77,12 +77,31 @@ class CurrentDateTimeTool(BaseTool):
                 tz_name = "UTC"
         now = datetime.now(tz)
         jy, jm, jd = gregorian_to_jalali(now.year, now.month, now.day)
+        tmr = now + timedelta(days=1)
+        t_jy, t_jm, t_jd = gregorian_to_jalali(tmr.year, tmr.month, tmr.day)
+        after_tmr = now + timedelta(days=2)
+        a_jy, a_jm, a_jd = gregorian_to_jalali(after_tmr.year, after_tmr.month, after_tmr.day)
         return {
             "timezone": tz_name,
             "weekday_fa": _PERSIAN_WEEKDAYS[now.weekday()],
+            "is_company_working_day": now.weekday() != 4,
             "jalali_date": f"{jy:04d}/{jm:02d}/{jd:02d}",
             "jalali_readable": f"{_PERSIAN_WEEKDAYS[now.weekday()]} {jd} {_JALALI_MONTHS[jm - 1]} {jy}",
             "gregorian_date": now.strftime("%Y-%m-%d"),
             "time": now.strftime("%H:%M:%S"),
+            "tomorrow": {
+                "weekday_fa": _PERSIAN_WEEKDAYS[tmr.weekday()],
+                "is_company_working_day": tmr.weekday() != 4,
+                "jalali_date": f"{t_jy:04d}/{t_jm:02d}/{t_jd:02d}",
+                "jalali_readable": f"{_PERSIAN_WEEKDAYS[tmr.weekday()]} {t_jd} {_JALALI_MONTHS[t_jm - 1]} {t_jy}",
+                "gregorian_date": tmr.strftime("%Y-%m-%d"),
+            },
+            "day_after_tomorrow": {
+                "weekday_fa": _PERSIAN_WEEKDAYS[after_tmr.weekday()],
+                "is_company_working_day": after_tmr.weekday() != 4,
+                "jalali_date": f"{a_jy:04d}/{a_jm:02d}/{a_jd:02d}",
+                "jalali_readable": f"{_PERSIAN_WEEKDAYS[after_tmr.weekday()]} {a_jd} {_JALALI_MONTHS[a_jm - 1]} {a_jy}",
+                "gregorian_date": after_tmr.strftime("%Y-%m-%d"),
+            },
             "iso": now.isoformat(),
         }

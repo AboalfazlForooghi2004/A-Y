@@ -5,6 +5,61 @@
   let isSending = false;
 
   const $ = (id) => document.getElementById(id);
+  const employeeSessionUrl = "/v1/employee/session";
+  const employeeSessionChangeKey = "voice_employee_session_change";
+
+  window.addEventListener("storage", (event) => {
+    if (event.key === employeeSessionChangeKey) window.location.reload();
+  });
+
+  function reloadEmployeeSession() {
+    localStorage.setItem(employeeSessionChangeKey, String(Date.now()));
+    window.location.reload();
+  }
+
+  function showEmployeeError(id, message) {
+    const error = $(id);
+    error.textContent = message;
+    error.classList.toggle("hidden", !message);
+  }
+
+  $("employeeLogin").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    $("employeeLoginButton").disabled = true;
+    showEmployeeError("employeeLoginError", "");
+    try {
+      const response = await fetch(employeeSessionUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ employee_id: $("employeeCode").value.trim() }),
+      });
+      if (response.ok) {
+        reloadEmployeeSession();
+        return;
+      }
+      showEmployeeError("employeeLoginError", response.status === 401 || response.status === 422
+        ? "کد کارمندی معتبر نیست."
+        : "سرویس ورود در دسترس نیست. دوباره تلاش کنید.");
+    } catch {
+      showEmployeeError("employeeLoginError", "ارتباط با سرویس ورود برقرار نشد.");
+    } finally {
+      $("employeeLoginButton").disabled = false;
+    }
+  });
+
+  $("employeeLogout").addEventListener("click", async () => {
+    $("employeeLogout").disabled = true;
+    showEmployeeError("employeeLogoutError", "");
+    try {
+      const response = await fetch(employeeSessionUrl, { method: "DELETE" });
+      if (!response.ok) throw new Error("Sign-out failed");
+      reloadEmployeeSession();
+    } catch {
+      showEmployeeError("employeeLogoutError", "خروج انجام نشد. دوباره تلاش کنید.");
+    } finally {
+      $("employeeLogout").disabled = false;
+    }
+  });
 
   // Restore saved voice gender preference
   const savedVoice = localStorage.getItem("voice_gender") || "male";
@@ -175,6 +230,10 @@
 
     try {
       const resp = await fetch("/v1/voice/turn", { method: "POST", body: form });
+      if (resp.status === 401) {
+        window.location.reload();
+        return;
+      }
       const data = await resp.json();
       typingBubble.remove();
 
@@ -269,5 +328,33 @@
     } catch (_) {}
   }
 
-  restoreHistory();
+  async function loadEmployee() {
+    try {
+      const response = await fetch(employeeSessionUrl);
+      if (response.status === 401) {
+        setStatus("کد کارمندی را وارد کنید");
+        return;
+      }
+      if (!response.ok) throw new Error("Employee profile unavailable");
+      const profile = await response.json();
+      $("employeeName").textContent = profile.full_name;
+      $("employeeRole").textContent = `${profile.role} · ${profile.department}`;
+      $("employeeProfileCode").textContent = profile.employee_id;
+      $("employeeManager").textContent = profile.manager_name;
+      $("employeeLeave").textContent = `${profile.remaining_leave_days.toLocaleString("fa-IR")} روز`;
+      $("employeeLogin").classList.add("hidden");
+      for (const id of ["employeeProfile", "employeeActions", "employeeComposer", "emptyState"]) {
+        $(id).classList.remove("hidden");
+      }
+      setStatus("آماده گفتگو");
+      await restoreHistory();
+    } catch {
+      setStatus("سرویس ورود در دسترس نیست", "warn");
+      showEmployeeError("employeeLoginError", "بارگذاری حساب انجام نشد. دوباره تلاش کنید.");
+    } finally {
+      $("employeeLoginButton").disabled = false;
+    }
+  }
+
+  loadEmployee();
 })();

@@ -1,15 +1,19 @@
 """Local Persian STT service; the ASR engine can be replaced without changing the API."""
 from __future__ import annotations
 
+import io
+import math
 import os
 import re
 import subprocess
 import threading
 import time
 import unicodedata
+import wave
 from itertools import groupby
 from pathlib import Path
 
+import httpx
 import numpy as np
 
 SAMPLE_RATE = 16000
@@ -76,6 +80,8 @@ def validate_transcription(text, words, threshold=CONFIDENCE_THRESHOLD):
 
 
 class WhisperEngine:
+    provider = "faster-whisper"
+
     def __init__(self, model_id="turbo", device="cuda", compute_type="float16", threads=4):
         from faster_whisper import WhisperModel
         self.model_id, self.device, self.compute_type = model_id, device, compute_type
@@ -101,6 +107,108 @@ class WhisperEngine:
                             "end": round(w.end, 3), "probability": float(w.probability)}
                            for w in (s.words or [])]} for s in segments]
         return " ".join(r["text"] for r in rows).strip(), rows
+
+
+class GroqWhisperEngine:
+    """Hosted Whisper STT backend via Groq OpenAI-compatible audio transcriptions API."""
+
+    provider = "groq"
+    URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+
+    def __init__(self, api_key: str, model_id: str = "whisper-large-v3-turbo", timeout_s: float = 30.0):
+        if not api_key:
+            raise ValueError("GROQ_API_KEY is required when STT_ENGINE=groq")
+        self.api_key = api_key
+        self.model_id = model_id
+        self.device = "cloud"
+        self.compute_type = "api"
+        self.timeout_s = timeout_s
+        self.load_seconds = 0.0
+
+    @staticmethod
+    def _pcm_to_wav_bytes(audio: np.ndarray) -> bytes:
+        clipped = np.clip(audio, -1.0, 1.0)
+        pcm16 = (clipped * 32767.0).astype("<i2")
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(SAMPLE_RATE)
+            wf.writeframes(pcm16.tobytes())
+        return buf.getvalue()
+
+    def recognize(self, audio: np.ndarray) -> tuple[str, list[dict]]:
+        wav_bytes = self._pcm_to_wav_bytes(audio)
+        resp = httpx.post(
+            self.URL,
+            headers={"Authorization": f"Bearer {self.api_key}"},
+            files={"file": ("audio.wav", wav_bytes, "audio/wav")},
+            data={
+                "model": self.model_id,
+                "language": "fa",
+                "temperature": "0",
+                "response_format": "verbose_json",
+                "timestamp_granularities[]": ["word", "segment"],
+            },
+            timeout=self.timeout_s,
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+        raw_words = payload.get("words") or []
+        raw_segments = payload.get("segments") or []
+
+        rows = []
+        for seg in raw_segments:
+            s_start = float(seg.get("start", 0.0) or 0.0)
+            s_end = float(seg.get("end", 0.0) or 0.0)
+            avg_lp = float(seg.get("avg_logprob", -0.2) or -0.2)
+            # Groq verbose_json does not emit per-word probabilities; derive segment-level proxy
+            seg_prob = round(min(1.0, max(0.0, math.exp(avg_lp))), 4)
+            seg_words = [
+                {
+                    "word": str(w.get("word", "")).strip(),
+                    "start": round(float(w.get("start", 0.0) or 0.0), 3),
+                    "end": round(float(w.get("end", 0.0) or 0.0), 3),
+                    "probability": float(w.get("probability", seg_prob)),
+                }
+                for w in raw_words
+                if float(w.get("start", 0.0) or 0.0) >= s_start - 0.05
+                and float(w.get("end", 0.0) or 0.0) <= s_end + 0.05
+            ]
+            rows.append(
+                {
+                    "start": round(s_start, 3),
+                    "end": round(s_end, 3),
+                    "text": str(seg.get("text", "")).strip(),
+                    "avg_logprob": avg_lp,
+                    "no_speech_prob": float(seg.get("no_speech_prob", 0.0) or 0.0),
+                    "compression_ratio": float(seg.get("compression_ratio", 1.0) or 1.0),
+                    "words": seg_words,
+                }
+            )
+
+        text = str(payload.get("text", "")).strip()
+        if not rows and text:
+            rows = [
+                {
+                    "start": 0.0,
+                    "end": round(len(audio) / SAMPLE_RATE, 3),
+                    "text": text,
+                    "avg_logprob": -0.2,
+                    "no_speech_prob": 0.0,
+                    "compression_ratio": 1.0,
+                    "words": [
+                        {
+                            "word": str(w.get("word", "")).strip(),
+                            "start": round(float(w.get("start", 0.0) or 0.0), 3),
+                            "end": round(float(w.get("end", 0.0) or 0.0), 3),
+                            "probability": float(w.get("probability", 0.85)),
+                        }
+                        for w in raw_words
+                    ],
+                }
+            ]
+        return text, rows
 
 
 class STTService:
@@ -164,6 +272,12 @@ class STTService:
 
 
 def configured_service():
+    engine_kind = os.getenv("STT_ENGINE", "faster-whisper").strip().lower()
+    if engine_kind == "groq":
+        api_key = os.getenv("GROQ_API_KEY", "").strip()
+        model_id = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo").strip() or "whisper-large-v3-turbo"
+        timeout_s = float(os.getenv("GROQ_STT_TIMEOUT_SECONDS", "30"))
+        return STTService(GroqWhisperEngine(api_key=api_key, model_id=model_id, timeout_s=timeout_s))
     device = os.getenv("STT_DEVICE", "cuda")
     engine = WhisperEngine(os.getenv("STT_MODEL", "turbo" if device == "cuda" else "small"),
                            device, os.getenv("STT_COMPUTE", "float16" if device == "cuda" else "int8"))

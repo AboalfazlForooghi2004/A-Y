@@ -10,16 +10,16 @@ from ..gateway import GeminiGateway
 from ..schemas import LLMChatRequest, LLMChatResponse, LLMRoute, ModelInfo, TokenUsage, ToolCallRecord
 from ..speech_formatter import format_for_speech
 from ..tools.base import ToolRegistry
-from .base import BASE_SYSTEM_PROMPT, BaseLLMPattern, build_contents, build_stt_warning_note
+from .base import BaseLLMPattern, build_contents, build_stt_warning_note, build_system_prompt
 from .tool_agent import run_tool_loop
 
 _ROUTER_PROMPT = (
-    "تو مسیریاب داخلی (LLM Router) برای یک دستیار صوتی عمومی فارسی هستی.\n"
+    "تو مسیریاب داخلی (LLM Router) برای یک دستیار صوتی فارسی و دستیار امور کارکنان شرکت نمونه هستی.\n"
     "درخواست کاربر را بررسی کن و دقیقاً یکی از ۴ مسیر زیر را انتخاب کن:\n"
-    "- general_question: سوال عمومی، دانش پایه، خلاصه‌سازی یا گفتگوی عادی بدون نیاز به ابزار یا استدلال چندمرحله‌ای.\n"
-    "- reasoning: مسئله تحلیلی، برنامه‌ریزی، مقایسه، منطق یا استدلال چندمرحله‌ای.\n"
-    "- tool_required: نیازمند محاسبه عددی دقیق (calculator)، تاریخ/ساعت فعلی (current_datetime)، یا تبدیل واحد (unit_conversion).\n"
-    "- clarification_required: درخواست کاربر به قدری مبهم یا ناقص است که بدون توضیح بیشتر نمی‌توان پاسخ درست داد.\n"
+    "- general_question: سوال عمومی یا سوال ساده آیین‌نامه (مرخصی/ماموریت/هزینه بدون نیاز به ابزار پرسنلی یا محاسبه).\n"
+    "- reasoning: مسئله تحلیلی، برنامه‌ریزی، مقایسه، منطق یا تطبیق چندمرحله‌ای قوانین آیین‌نامه.\n"
+    "- tool_required: نیازمند مانده مرخصی، تقویم کاری/مرخصی‌های ثبت‌شده، ثبت مرخصی، بررسی امکان مرخصی در تاریخ‌های نسبی (امروز/فردا/پس‌فردا/هفته بعد)، جست‌وجوی دقیق بند آیین‌نامه، قیمت لحظه‌ای ارز/طلا/سکه/رمزارز، محاسبه عددی دقیق (calculator)، تاریخ/ساعت فعلی (current_datetime)، یا تبدیل واحد (unit_conversion).\n"
+    "- clarification_required: درخواست کاربر به قدری مبهم یا ناقص است (مثلاً بدون تاریخ، شهر، مبلغ یا نوع مرخصی) که بدون توضیح بیشتر نمی‌توان پاسخ درست داد.\n"
     'فقط یک JSON معتبر برگردان: {"route": "...", "clarification_hint": "اگر clarification_required است سوال کوتاه فارسی"}'
 )
 
@@ -97,7 +97,10 @@ class RoutingPattern(BaseLLMPattern):
                 "clarification_required": "\nدرخواست مبهم است؛ بدون حدس زدن، با ادب سوال روشن‌کننده کوتاه بپرس.",
             }[route]
             res = await gateway.generate(
-                system_prompt=BASE_SYSTEM_PROMPT + branch_guidance + stt_note,
+                system_prompt=build_system_prompt(
+                    branch_guidance + ("\n" + stt_note if stt_note else ""),
+                    employee_id=request.employee_id,
+                ),
                 contents=build_contents(request.history, request.text),
                 temperature=0.2,
             )

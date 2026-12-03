@@ -6,6 +6,9 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
+from shared.gemini_keys import resolve_gemini_keys_from_env
+from shared.openai_fallback import resolve_backup_gateway_from_env
+
 _ORCH_DIR = Path(__file__).resolve().parent
 _ROOT_DIR = _ORCH_DIR.parent
 
@@ -36,6 +39,10 @@ class OrchestratorConfig:
     gemini_api_key: str
     gemini_model: str
     default_tts_voice: str
+    gemini_api_keys: tuple[str, ...] = ()
+    backup_base_url: str = ""
+    backup_api_key: str = ""
+    backup_models: tuple[str, ...] = ()
 
     @classmethod
     def from_env(cls) -> "OrchestratorConfig":
@@ -46,7 +53,9 @@ class OrchestratorConfig:
         default_pat = os.getenv("LLM_DEFAULT_PATTERN", "single_call").strip() or "single_call"
         if default_pat not in ("single_call", "routing", "tool_agent"):
             default_pat = "single_call"
-        api_key = os.getenv("GEMINI_API_KEY", "").strip() or os.getenv("GOOGLE_API_KEY", "").strip()
+        keys = resolve_gemini_keys_from_env()
+        api_key = keys[0] if keys else ""
+        backup = resolve_backup_gateway_from_env()
         return cls(
             host=os.getenv("ORCHESTRATOR_HOST", "127.0.0.1"),
             port=int(os.getenv("ORCHESTRATOR_PORT", "8000")),
@@ -70,4 +79,8 @@ class OrchestratorConfig:
             gemini_api_key=api_key,
             gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite").strip() or "gemini-3.1-flash-lite",
             default_tts_voice=os.getenv("TTS_DEFAULT_VOICE", "male").strip() or "male",
+            gemini_api_keys=keys,
+            backup_base_url=backup.base_url,
+            backup_api_key=backup.api_key,
+            backup_models=backup.models,
         )

@@ -6,7 +6,7 @@ import re
 _DIGIT_MAP = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 
 _ONES = [
-    "", "یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه",
+    "", "یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نُه",
     "ده", "یازده", "دوازده", "سیزده", "چهارده", "پانزده", "شانزده", "هفده", "هجده", "نوزده",
 ]
 _TENS = ["", "", "بیست", "سی", "چهل", "پنجاه", "شصت", "هفتاد", "هشتاد", "نود"]
@@ -81,19 +81,26 @@ def int_to_persian(n: int) -> str:
 
 
 def chunk_with_zeros_to_persian(chunk: str) -> str:
-    """Read a digit chunk in Persian while explicitly speaking every leading zero."""
+    """Read a digit chunk in Persian while explicitly speaking every leading zero with pause."""
     if not chunk:
         return ""
     if set(chunk) == {"0"}:
-        return " ".join(["صفر"] * len(chunk))
+        return "، ".join(["صفر"] * len(chunk))
     leading_zeros = len(chunk) - len(chunk.lstrip("0"))
-    prefix = ("صفر " * leading_zeros) if leading_zeros else ""
-    return f"{prefix}{int_to_persian(int(chunk))}".strip()
+    parts = ["صفر"] * leading_zeros
+    parts.append(int_to_persian(int(chunk)))
+    return "، ".join(parts)
 
 
 def format_4322(digits: str) -> str:
-    """Read an 11-digit number using the 4-3-2-2 method and explicit zeros."""
+    """Read an 11-digit phone number using the 4-3-2-2 method and explicit zeros."""
     groups = (digits[0:4], digits[4:7], digits[7:9], digits[9:11])
+    return "، ".join(chunk_with_zeros_to_persian(g) for g in groups)
+
+
+def format_3322(digits: str) -> str:
+    """Read a 10-digit phone/ID sequence in 3-3-2-2 chunks with explicit zeros."""
+    groups = (digits[0:3], digits[3:6], digits[6:8], digits[8:10])
     return "، ".join(chunk_with_zeros_to_persian(g) for g in groups)
 
 
@@ -115,25 +122,28 @@ def number_token_to_persian(token: str) -> str:
         if right.isdigit():
             # If fractional part has a leading zero (e.g., 10.05) or >2 digits, read digit-by-digit
             if right.startswith("0") or len(right) > 2:
-                digit_words = " ".join("صفر" if d == "0" else int_to_persian(int(d)) for d in right)
+                digit_words = "، ".join("صفر" if d == "0" else int_to_persian(int(d)) for d in right)
                 return f"{left_w} ممیز {digit_words}"
             right_w = int_to_persian(int(right))
             unit = "دهم" if len(right) == 1 else "صدم"
             return f"{left_w} ممیز {right_w} {unit}" if left.lstrip("-") != "0" else f"صفر ممیز {right_w} {unit}"
         return clean
     if clean.isdigit():
+        # 11-digit numbers starting with 0 (Iranian mobile/landline) -> 4-3-2-2 phone reading
         if len(clean) == 11 and clean.startswith("0"):
             return format_4322(clean)
-        if len(clean) == 16:
+        # 16-digit card numbers (without commas) -> 4-4-4-4
+        if len(clean) == 16 and "," not in token and "٬" not in token:
             return format_4444(clean)
+        # Other codes with leading zeros (e.g. 0047, 0012345678) -> preserve every leading zero
         if len(clean) > 1 and clean.startswith("0"):
             if len(clean) <= 4:
                 return chunk_with_zeros_to_persian(clean)
-            # Other leading-zero codes (e.g., 10-digit national ID): group in 3-3-2-2 or 4-digit chunks
             if len(clean) == 10:
-                return "، ".join(chunk_with_zeros_to_persian(g) for g in (clean[0:3], clean[3:6], clean[6:8], clean[8:10]))
+                return format_3322(clean)
             chunks = [clean[i:i + 3] for i in range(0, len(clean), 3)]
             return "، ".join(chunk_with_zeros_to_persian(c) for c in chunks)
+        # All other numbers (e.g. 12000000, 12,000,000, 12000000000) -> cardinal reading
         return int_to_persian(int(clean))
     if clean.lstrip("-").isdigit():
         return int_to_persian(int(clean))
@@ -182,7 +192,14 @@ def normalize_for_speech(text: str) -> str:
     s = _replace_dates(s)
     s = _replace_times(s)
 
-    # Convert formatted 11-digit phone numbers (4-3-2-2) and 16-digit card numbers (4-4-4-4)
+    # International Iranian mobile (+98 9xx... / 00989xx...) -> 4-3-2-2
+    s = re.sub(
+        r"(?:\+98|0098)[-\s]?(9\d{2})[-\s]?(\d{3})[-\s]?(\d{2})[-\s]?(\d{2})(?!\d)",
+        lambda m: format_4322("0" + "".join(m.groups())),
+        s,
+    )
+
+    # Formatted 11-digit phone numbers (4-3-2-2) and 16-digit card numbers (4-4-4-4)
     s = re.sub(
         r"(?<!\d)(0\d{3})[-\s](\d{3})[-\s](\d{2})[-\s](\d{2})(?!\d)",
         lambda m: format_4322("".join(m.groups())),
@@ -191,6 +208,13 @@ def normalize_for_speech(text: str) -> str:
     s = re.sub(
         r"(?<!\d)(\d{4})[-\s](\d{4})[-\s](\d{4})[-\s](\d{4})(?!\d)",
         lambda m: format_4444("".join(m.groups())),
+        s,
+    )
+
+    # 10-digit mobile without leading 0 when explicitly marked as phone (e.g. "شماره 9123456789")
+    s = re.sub(
+        r"(شماره|تلفن|موبایل|تماس)(\s*:?\s*)(9\d{9})(?!\d)",
+        lambda m: f"{m.group(1)}{m.group(2)}{format_3322(m.group(3))}",
         s,
     )
 

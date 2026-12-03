@@ -113,6 +113,39 @@ body {
   padding: 20px var(--chat-gutter);
   scrollbar-color: var(--chat-border) transparent;
 }
+.employee-login, .employee-profile {
+  border: 1px solid var(--chat-border);
+  border-radius: 16px;
+  background: var(--chat-tint);
+}
+.employee-login {
+  display: grid;
+  gap: 12px;
+  width: min(100%, 360px);
+  margin: auto;
+  padding: clamp(16px, 4vw, 26px);
+}
+.employee-login h2, .employee-profile h2 { margin: 0; }
+.employee-login input {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--chat-border);
+  border-radius: 9px;
+  background: var(--chat-surface);
+  color: var(--chat-ink);
+  font: inherit;
+}
+.employee-login input:focus-visible { outline: 2px solid var(--chat-primary); outline-offset: 3px; }
+.employee-login .btn-mic { width: 100%; }
+.employee-profile { width: min(100%, 720px); margin-inline: auto; padding: 12px 16px; }
+.employee-profile p { margin: 2px 0 0; }
+.employee-profile dl { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 10px 0 0; }
+.employee-profile dl div { display: flex; gap: 6px; }
+.employee-profile dt, #employeeRole { color: var(--chat-muted); }
+.employee-profile dd { margin: 0; font-weight: 700; }
+.employee-profile dl, #employeeRole { font-size: 0.83rem; }
+.employee-error { color: var(--chat-recording); margin: 0; font-size: 0.86rem; }
 .empty-state { margin: auto; padding-block: 8px; text-align: center; }
 .empty-icon {
   display: grid;

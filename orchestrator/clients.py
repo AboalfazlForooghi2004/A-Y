@@ -75,9 +75,37 @@ class ServiceClients:
                 raise DownstreamError("stt", "STT_HTTP_ERROR", str(exc), status_code=502) from exc
         raise DownstreamError("stt", "STT_UNAVAILABLE", "STT unavailable", status_code=503)
 
-    async def chat(self, *, payload: dict[str, Any], request_id: str) -> dict[str, Any]:
+    async def employee_session(
+        self, method: str, *, token: str | None = None, employee_id: str | None = None
+    ) -> dict[str, Any]:
+        headers = self._headers("", self.config.llm_api_token)
+        if token:
+            headers["X-Employee-Session"] = token
+        try:
+            resp = await self._client.request(
+                method,
+                f"{self.config.llm_url}/v1/hr/session",
+                headers=headers,
+                json={"employee_id": employee_id} if employee_id is not None else None,
+                timeout=5.0,
+            )
+            if resp.status_code == 401:
+                # With a service token configured, a missing/invalid bearer token is a deployment error.
+                detail = resp.json().get("detail")
+                if detail in ("Invalid employee code", "Employee sign-in required"):
+                    raise DownstreamError("llm", "EMPLOYEE_SIGN_IN_REQUIRED", str(detail), status_code=401)
+            resp.raise_for_status()
+            return {} if resp.status_code == 204 else resp.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise DownstreamError("llm", "HR_UNAVAILABLE", "Employee service unavailable", status_code=503) from exc
+
+    async def chat(
+        self, *, payload: dict[str, Any], request_id: str, employee_session: str | None = None
+    ) -> dict[str, Any]:
         url = f"{self.config.llm_url}/v1/chat"
         headers = self._headers(request_id, self.config.llm_api_token)
+        if employee_session:
+            headers["X-Employee-Session"] = employee_session
         timeout = httpx.Timeout(self.config.llm_timeout_seconds, connect=5.0)
         try:
             resp = await self._client.post(url, json=payload, headers=headers, timeout=timeout)
