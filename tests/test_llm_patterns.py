@@ -7,6 +7,7 @@ from TerminalLLM.service.config import LLMConfig
 from TerminalLLM.service.gateway import GeminiGateway
 from TerminalLLM.service.tools.calculator import safe_eval_math
 from TerminalLLM.service.tools.datetime_tool import gregorian_to_jalali
+from TerminalLLM.service.tools.market_prices import fetch_market_prices
 from TerminalLLM.service.tools.unit_converter import convert_units
 
 
@@ -15,6 +16,44 @@ def test_real_tools():
     assert gregorian_to_jalali(2026, 12, 3) == (1405, 9, 12)
     assert convert_units(3.5, "کیلومتر", "متر") == 3500.0
     assert convert_units(100, "c", "f") == 212.0
+
+
+def test_market_prices_tool_with_mock_http():
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        if "nobitex.ir" in str(request.url):
+            return httpx.Response(
+                200,
+                json={
+                    "stats": {
+                        "usdt-rls": {"latest": "3065750", "dayChange": "1.7"},
+                        "btc-usdt": {"latest": "55464.51", "dayChange": "-7.06"},
+                    }
+                },
+            )
+        if "tgju.org" in str(request.url):
+            return httpx.Response(
+                200,
+                json={
+                    "current": {
+                        "price_dollar_rl": {"p": "2,940,500", "dp": "0.32"},
+                        "tgju_gold_irg18": {"p": "257,361,000", "dp": "0.02"},
+                        "sekee": {"p": "2,665,150,000", "dp": "0.37"},
+                        "ons": {"p": "3,656.15", "dp": "0.23"},
+                    }
+                },
+            )
+        return httpx.Response(404)
+
+    with httpx.Client(transport=httpx.MockTransport(mock_handler)) as mock_client:
+        res_dollar = fetch_market_prices(asset="دلار", client=mock_client)
+        assert res_dollar["prices"]["dollar_free"]["rial"] == 2940500
+        assert res_dollar["prices"]["dollar_free"]["toman"] == 294050
+
+        res_gold = fetch_market_prices(asset="طلا", client=mock_client)
+        assert "gold_18k" in res_gold["prices"]
+        assert "gold_emami" in res_gold["prices"]
+        assert "gold_ounce_usd" in res_gold["prices"]
+        assert res_gold["prices"]["gold_18k"]["toman"] == 25736100
 
 
 def test_selectable_patterns_and_unified_contract():

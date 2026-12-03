@@ -24,11 +24,11 @@ except ImportError:
 
 try:
     from .config import TTSConfig
-    from .engine import BaseTTSEngine, create_tts_engine
+    from .engine import BaseTTSEngine, KNOWN_PIPER_VOICES, VOICE_ALIASES, create_tts_engine, resolve_voice_name
     from .normalizer import normalize_for_speech
 except ImportError:
     from config import TTSConfig
-    from engine import BaseTTSEngine, create_tts_engine
+    from engine import BaseTTSEngine, KNOWN_PIPER_VOICES, VOICE_ALIASES, create_tts_engine, resolve_voice_name
     from normalizer import normalize_for_speech
 
 _req_id_ctx: ContextVar[str] = ContextVar("tts_request_id", default="-")
@@ -157,11 +157,12 @@ def create_app(engine: BaseTTSEngine | None = None, config: TTSConfig | None = N
                 raise HTTPException(status_code=422, detail="Text contains no speakable content")
 
             t0 = time.perf_counter()
+            resolved_voice = resolve_voice_name(payload.voice, eng.model_name)
             wav_bytes, duration_sec = await run_in_threadpool(
                 eng.synthesize_wav, normalized, payload.speed or cfg.speed, payload.voice
             )
             proc_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-            logger.info("synthesized chars=%d duration_s=%.2f ms=%.2f", len(normalized), duration_sec, proc_ms)
+            logger.info("synthesized voice=%s chars=%d duration_s=%.2f ms=%.2f", resolved_voice, len(normalized), duration_sec, proc_ms)
 
             accept = request.headers.get("accept", "").lower()
             want_json = payload.response_format == "json_base64" or (
@@ -181,7 +182,7 @@ def create_app(engine: BaseTTSEngine | None = None, config: TTSConfig | None = N
                             "processing_time_ms": proc_ms,
                             "model_info": {
                                 "provider": eng.provider,
-                                "model": eng.model_name,
+                                "model": resolved_voice,
                                 "device": eng.device,
                                 "compute_type": eng.compute_type,
                             },
@@ -200,7 +201,7 @@ def create_app(engine: BaseTTSEngine | None = None, config: TTSConfig | None = N
                     "X-Processing-Time-Ms": str(proc_ms),
                     "X-Audio-Duration-Ms": str(round(duration_sec * 1000.0, 2)),
                     "X-TTS-Provider": eng.provider,
-                    "X-TTS-Model": eng.model_name,
+                    "X-TTS-Model": resolved_voice,
                 },
             )
         finally:

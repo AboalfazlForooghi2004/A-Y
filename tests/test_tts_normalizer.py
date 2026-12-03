@@ -18,3 +18,12 @@ def test_normalize_markdown_units_and_dates():
     assert "آذر" in norm
     assert "چهارده و سی دقیقه" in norm
     assert "سه ممیز پنج دهم کیلومتر" in norm
+
+
+def test_4322_method_and_leading_zeros():
+    assert normalize_for_speech("شماره 09123456789") == "شماره صفر نهصد و دوازده، سیصد و چهل و پنج، شصت و هفت، هشتاد و نه"
+    assert normalize_for_speech("تلفن 0901-005-07-00") == "تلفن صفر نهصد و یک، صفر صفر پنج، صفر هفت، صفر صفر"
+    assert normalize_for_speech("کد 0047") == "کد صفر صفر چهل و هفت"
+    assert normalize_for_speech("عدد 10.05") == "عدد ده ممیز صفر پنج"
+    assert normalize_for_speech("کد ملی 0012345678") == "کد ملی صفر صفر یک، دویست و سی و چهار، پنجاه و شش، هفتاد و هشت"
+

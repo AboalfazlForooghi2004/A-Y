@@ -1,3 +1,4 @@
+import json
 import io
 from pathlib import Path
 import tempfile
@@ -9,6 +10,7 @@ import httpx
 from orchestrator.app import create_app
 from orchestrator.clients import ServiceClients
 from orchestrator.config import OrchestratorConfig
+from orchestrator.planner import OrchestratorPlanner
 from orchestrator.store import SessionStore
 
 
@@ -43,41 +45,73 @@ def _build_orch(handler, tmp_dir: str, tts_fallback_enabled: bool = False):
         llm_api_token="",
         tts_api_token="secret-tts",
         default_llm_pattern="single_call",
+        gemini_api_key="fake-planner-key",
+        gemini_model="gemini-test",
+        default_tts_voice="male",
     )
     async_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     clients = ServiceClients(cfg, client=async_client)
+    planner = OrchestratorPlanner(cfg, client=async_client)
     store = SessionStore(cfg.session_db_path)
-    return create_app(config=cfg, clients=clients, store=store), store
+    return create_app(config=cfg, clients=clients, store=store, planner=planner), store
 
 
 def test_e2e_happy_path_and_request_id_propagation():
     seen_req_ids = []
     seen_tts_auth = []
+    seen_tts_voices = []
+    seen_llm_payloads = []
     wav_out = _dummy_wav_bytes()
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "generativelanguage.googleapis.com":
+            return httpx.Response(
+                200,
+                json={
+                    "candidates": [
+                        {
+                            "content": {
+                                "parts": [
+                                    {
+                                        "text": json.dumps(
+                                            {
+                                                "fixed_text": "سه و نیم کیلومتر چند متر است؟",
+                                                "pattern": "tool_agent",
+                                                "reason": "unit conversion required",
+                                            },
+                                            ensure_ascii=False,
+                                        )
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                },
+            )
         seen_req_ids.append(request.headers.get("x-request-id"))
         if request.url.host == "stt.local":
             return httpx.Response(
                 200,
                 json={
                     "request_id": request.headers["x-request-id"],
-                    "text": "سه و نیم کیلومتر چند متر است",
-                    "raw_text": "سه و نیم کیلومتر چند متر است",
+                    "text": "سه و نیم کیلو مت چند مت از",
+                    "raw_text": "سه و نیم کیلو مت چند مت از",
                     "language": "fa",
                     "status": "ok",
                     "model": "small",
                     "device": "cpu",
                     "compute_type": "int8",
                     "audio_seconds": 2.0,
-                    "validation_status": "no_warning",
-                    "warnings": [],
+                    "validation_status": "needs_review",
+                    "warnings": ["low_word_confidence"],
                     "low_confidence_words": [],
                     "ambiguous_numbers": [],
                     "max_token_run": 1,
                 },
             )
         if request.url.host == "llm.local":
+            req_json = json.loads(request.content.decode("utf-8"))
+            seen_llm_payloads.append(req_json)
             return httpx.Response(
                 200,
                 json={
@@ -85,7 +119,7 @@ def test_e2e_happy_path_and_request_id_propagation():
                     "session_id": "s-e2e",
                     "status": "ok",
                     "language": "fa",
-                    "pattern": "tool_agent",
+                    "pattern": req_json["pattern"],
                     "route": None,
                     "text": "۳۵۰۰ متر است.",
                     "spoken_text": "۳۵۰۰ متر است.",
@@ -99,6 +133,8 @@ def test_e2e_happy_path_and_request_id_propagation():
                 },
             )
         if request.url.host == "tts-remote.lan":
+            tts_req = json.loads(request.content.decode("utf-8"))
+            seen_tts_voices.append(tts_req.get("voice"))
             seen_tts_auth.append(request.headers.get("authorization"))
             return httpx.Response(
                 200,
@@ -118,14 +154,20 @@ def test_e2e_happy_path_and_request_id_propagation():
                 resp = client.post(
                     "/v1/voice/turn",
                     files={"file": ("q.wav", wav_out, "audio/wav")},
-                    data={"session_id": "s-e2e", "pattern": "tool_agent"},
+                    data={"session_id": "s-e2e", "pattern": "auto", "voice": "female"},
                     headers={"X-Request-ID": "req-trace-99"},
                 )
                 assert resp.status_code == 200
                 body = resp.json()
                 assert body["status"] == "ok"
                 assert body["degraded_mode"] is False
+                assert body["planner"]["fixed_text"] == "سه و نیم کیلومتر چند متر است؟"
+                assert body["planner"]["recommended_pattern"] == "tool_agent"
+                assert seen_llm_payloads[0]["text"] == "سه و نیم کیلومتر چند متر است؟"
+                assert seen_llm_payloads[0]["pattern"] == "tool_agent"
                 assert body["llm"]["pattern"] == "tool_agent"
+                assert body["llm"]["text"] == "۳۵۰۰ متر است."
+                assert seen_tts_voices == ["female"]
                 assert body["tts"]["audio_url"] == "/v1/audio/req-trace-99.wav"
                 assert all(rid == "req-trace-99" for rid in seen_req_ids)
                 assert seen_tts_auth == ["Bearer secret-tts"]
@@ -133,6 +175,23 @@ def test_e2e_happy_path_and_request_id_propagation():
                 audio_resp = client.get(body["tts"]["audio_url"])
                 assert audio_resp.status_code == 200
                 assert audio_resp.headers["content-type"] == "audio/wav"
+
+                ui_resp = client.get("/")
+                assert ui_resp.status_code == 200
+                assert "دستیار صوتی" in ui_resp.text
+                assert "voiceSelect" in ui_resp.text
+
+                admin_resp = client.get("/admin")
+                assert admin_resp.status_code == 200
+                assert "پنل فنی" in admin_resp.text
+
+                traces_resp = client.get("/v1/admin/traces")
+                assert traces_resp.status_code == 200
+                traces = traces_resp.json()["traces"]
+                assert len(traces) == 1
+                assert traces[0]["request_id"] == "req-trace-99"
+                assert [s["key"] for s in traces[0]["steps"]] == ["upload", "stt", "decision", "llm", "tts"]
+                assert all(s["status"] in ("ok", "warn") for s in traces[0]["steps"])
         finally:
             store.close()
 

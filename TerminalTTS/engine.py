@@ -17,10 +17,15 @@ except ImportError:
 logger = logging.getLogger("tts.engine")
 
 _PIPER_VOICES_BASE = "https://huggingface.co/rhasspy/piper-voices/resolve/main"
+_MANA_PIPER_BASE = "https://huggingface.co/MahtaFetrat/Mana-Persian-Piper/resolve/main"
 KNOWN_PIPER_VOICES: dict[str, tuple[str, str]] = {
     "fa_IR-gyro-medium": (
         f"{_PIPER_VOICES_BASE}/fa/fa_IR/gyro/medium/fa_IR-gyro-medium.onnx",
         f"{_PIPER_VOICES_BASE}/fa/fa_IR/gyro/medium/fa_IR-gyro-medium.onnx.json",
+    ),
+    "fa_IR-mana-medium": (
+        f"{_MANA_PIPER_BASE}/fa_IR-mana-medium.onnx",
+        f"{_MANA_PIPER_BASE}/fa_IR-mana-medium.onnx.json",
     ),
     "fa_IR-amir-medium": (
         f"{_PIPER_VOICES_BASE}/fa/fa_IR/amir/medium/fa_IR-amir-medium.onnx",
@@ -35,6 +40,18 @@ KNOWN_PIPER_VOICES: dict[str, tuple[str, str]] = {
         f"{_PIPER_VOICES_BASE}/fa/fa_IR/ganji_adabi/medium/fa_IR-ganji_adabi-medium.onnx.json",
     ),
 }
+
+VOICE_ALIASES: dict[str, str] = {
+    "male": "fa_IR-gyro-medium",
+    "female": "fa_IR-mana-medium",
+}
+
+
+def resolve_voice_name(voice: str | None, default_voice: str) -> str:
+    raw = (voice or "").strip()
+    if not raw:
+        raw = default_voice
+    return VOICE_ALIASES.get(raw.lower(), raw)
 
 
 class BaseTTSEngine(ABC):
@@ -87,29 +104,44 @@ class PiperTTSEngine(BaseTTSEngine):
     compute_type = "onnx"
 
     def __init__(self, models_dir: Path, voice_name: str, auto_download: bool = True):
+        self.models_dir = models_dir
+        self.auto_download = auto_download
+        self.model_name = resolve_voice_name(voice_name, "fa_IR-gyro-medium")
+        self._lock = threading.Lock()
+        self._voices: dict[str, object] = {}
+        self._has_syn_config = False
+        self._get_or_load_voice(self.model_name)
+
+    def _get_or_load_voice(self, resolved_name: str):
         from piper import PiperVoice  # type: ignore
 
-        self.model_name = voice_name
-        onnx_path, json_path = ensure_piper_model_files(models_dir, voice_name, auto_download=auto_download)
-        self._voice = PiperVoice.load(str(onnx_path), config_path=str(json_path), use_cuda=False)
-        self._lock = threading.Lock()
-        self._has_syn_config = "syn_config" in inspect.signature(self._voice.synthesize_wav).parameters
+        if resolved_name in self._voices:
+            return self._voices[resolved_name]
+        onnx_path, json_path = ensure_piper_model_files(
+            self.models_dir, resolved_name, auto_download=self.auto_download
+        )
+        loaded = PiperVoice.load(str(onnx_path), config_path=str(json_path), use_cuda=False)
+        self._has_syn_config = "syn_config" in inspect.signature(loaded.synthesize_wav).parameters
+        self._voices[resolved_name] = loaded
+        return loaded
 
     def synthesize_wav(self, text: str, speed: float = 1.0, voice: str | None = None) -> tuple[bytes, float]:
+        resolved = resolve_voice_name(voice, self.model_name)
         length_scale = round(1.0 / max(0.5, min(2.0, speed)), 3)
         buf = io.BytesIO()
         with self._lock:
+            piper_voice = self._get_or_load_voice(resolved)
             with wave.open(buf, "wb") as wav_file:
                 if self._has_syn_config:
                     from piper.config import SynthesisConfig  # type: ignore
                     syn_cfg = SynthesisConfig(length_scale=length_scale)
-                    self._voice.synthesize_wav(text, wav_file, syn_config=syn_cfg)
+                    piper_voice.synthesize_wav(text, wav_file, syn_config=syn_cfg)
                 else:
-                    sig = inspect.signature(self._voice.synthesize_wav).parameters
+                    sig = inspect.signature(piper_voice.synthesize_wav).parameters
                     if "length_scale" in sig:
-                        self._voice.synthesize_wav(text, wav_file, length_scale=length_scale)
+                        piper_voice.synthesize_wav(text, wav_file, length_scale=length_scale)
                     else:
-                        self._voice.synthesize_wav(text, wav_file)
+                        piper_voice.synthesize_wav(text, wav_file)
 
         wav_bytes = buf.getvalue()
         with wave.open(io.BytesIO(wav_bytes), "rb") as w:

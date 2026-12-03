@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>پنل فنی و عیب‌یابی — Voice AI Admin</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div>
+        <h1>پنل فنی و مانیتورینگ Pipeline (`/admin`)</h1>
+        <p class="subtitle">بررسی گام‌به‌گام STT → Orchestrator LLM (Fix + Auto-Plan) → Gemini LLM → TTS (Male/Female)</p>
+      </div>
+      <div class="session-box">
+        <label class="mode-select-wrap">
+          <input id="autoRefreshChk" type="checkbox" checked />
+          <span>به‌روزرسانی خودکار (3s)</span>
+        </label>
+        <button id="refreshAllBtn" class="btn-secondary" type="button">به‌روزرسانی</button>
+        <a href="/" class="btn-primary nav-link" style="text-decoration:none;">بازگشت به چت (/)</a>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="health-header">
+        <h2>۱. وضعیت سلامت و منابع سرویس‌ها</h2>
+        <span id="healthUpdatedAt" class="muted">-</span>
+      </div>
+      <div class="health-grid" id="healthGrid"></div>
+      <div id="degradedBanner" class="banner warning hidden">
+        هشدار Degraded Mode: در آخرین درخواست، سرویس TTS در دسترس نبود و خروجی فقط متنی برگشت.
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>۲. تست مستقیم Pipeline از پنل Admin</h2>
+      <div class="control-row" style="margin-bottom:10px;">
+        <span class="muted">انتخاب AI Plan:</span>
+        <div class="segmented" id="patternSelector">
+          <button type="button" class="seg-btn active" data-pattern="auto">Auto (Orchestrator LLM)</button>
+          <button type="button" class="seg-btn" data-pattern="single_call">Single Call</button>
+          <button type="button" class="seg-btn" data-pattern="routing">Routing</button>
+          <button type="button" class="seg-btn" data-pattern="tool_agent">Tool Agent</button>
+        </div>
+        <label class="mode-select-wrap">
+          <span>گوینده:</span>
+          <select id="adminVoiceSelect" class="mode-select">
+            <option value="male">مرد (fa_IR-gyro-medium)</option>
+            <option value="female">زن (fa_IR-mana-medium)</option>
+          </select>
+        </label>
+        <code id="adminSessionId">admin-test</code>
+      </div>
+      <div class="input-row">
+        <button id="recordBtn" class="btn-primary" type="button">شروع ضبط (ارسال فوری)</button>
+        <label class="btn-secondary">
+          انتخاب و ارسال فایل صوتی
+          <input id="audioFileInput" type="file" accept="audio/*" hidden />
+        </label>
+        <span id="selectedFileLabel" class="muted">آماده تست</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="health-header">
+        <h2>۳. تاریخچه اجرای مراحل (Live Traces از چت و پنل Admin)</h2>
+        <span id="traceCount" class="muted">0 مورد</span>
+      </div>
+      <div id="traceList" class="trace-list"></div>
+
+      <div id="traceDetail">
+        <div class="meta-chips">
+          <span class="chip">Request ID: <code id="detReqId">-</code></span>
+          <span class="chip">Session: <code id="detSessId">-</code></span>
+          <span class="chip">Status: <strong id="detStatus">-</strong></span>
+          <span class="chip">Auto Plan: <strong id="detPlan">-</strong></span>
+        </div>
+
+        <div class="stage-strip" id="stageStrip"></div>
+
+        <div class="metrics-grid" style="margin:12px 0;">
+          <div class="metric"><span>STT</span><strong id="latStt">-</strong></div>
+          <div class="metric"><span>Orch Fix+Plan</span><strong id="latPlan">-</strong></div>
+          <div class="metric"><span>Main LLM</span><strong id="latLlm">-</strong></div>
+          <div class="metric"><span>TTS</span><strong id="latTts">-</strong></div>
+          <div class="metric"><span>Overhead</span><strong id="latOver">-</strong></div>
+          <div class="metric highlight"><span>End-to-End</span><strong id="latE2e">-</strong></div>
+        </div>
+
+        <div class="grid-two">
+          <div class="card" style="background:#0f172a;">
+            <h3>جزئیات STT و اصلاح متن Orchestrator</h3>
+            <div class="kv"><span>متن خام STT (پیش از اصلاح):</span><p id="sttOrigText" class="box-text">-</p></div>
+            <div class="kv"><span>متن اصلاح‌شده ارسالی به LLM:</span><p id="sttFixedText" class="box-text">-</p></div>
+            <div class="kv"><span>دلیل انتخاب Plan:</span> <code id="planReason">-</code></div>
+            <div class="kv"><span>Validation:</span> <code id="sttVal">-</code></div>
+            <div class="kv"><span>Warnings:</span> <div id="sttWarnings" class="tags"></div></div>
+          </div>
+
+          <div class="card" style="background:#0f172a;">
+            <h3>جزئیات Gemini LLM (متن اصلی بدون ویرایش) و TTS</h3>
+            <div class="meta-chips">
+              <span class="chip">Pattern: <strong id="usedPattern">-</strong></span>
+              <span class="chip">Route: <strong id="usedRoute">-</strong></span>
+              <span class="chip">API Calls: <strong id="apiCalls">-</strong></span>
+              <span class="chip">Tokens: <strong id="tokenUsage">-</strong></span>
+              <span class="chip">TTS Model: <strong id="ttsModel">-</strong></span>
+            </div>
+            <div class="kv"><span>پاسخ اصلی LLM:</span><p id="llmText" class="box-text">-</p></div>
+            <div class="kv"><span>صوت تولیدشده:</span><audio id="ttsAudioPlayer" controls style="width:100%;"></audio></div>
+            <div class="kv"><span>Tool Calls:</span><pre id="toolCallsBox" class="code-box">[]</pre></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script src="/static/admin.js"></script>
+</body>
+</html>

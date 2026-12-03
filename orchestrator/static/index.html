@@ -3,112 +3,62 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>دستیار صوتی فارسی — Voice AI Pipeline</title>
+  <meta name="theme-color" content="#f3f5ef" />
+  <title>دستیار صوتی فارسی</title>
   <link rel="stylesheet" href="/static/style.css" />
 </head>
-<body>
-  <div class="container">
-    <header class="topbar">
-      <div>
-        <h1>دستیار صوتی هوشمند فارسی</h1>
-        <p class="subtitle">Orchestrated Modular Pipeline · STT → Gemini LLM → TTS</p>
+<body class="chat-body">
+  <div class="chat-shell">
+    <header class="chat-header">
+      <div class="chat-brand">
+        <div class="avatar-badge" aria-hidden="true"><span class="voice-wave"><i></i><i></i><i></i><i></i><i></i></span></div>
+        <div>
+          <h1>دستیار صوتی فارسی</h1>
+          <div class="chat-status-line" role="status">
+            <span id="statusDot" class="dot online" aria-hidden="true"></span>
+            <span id="statusText">آماده گفتگو</span>
+          </div>
+        </div>
       </div>
-      <div class="session-box">
-        <span class="label">شناسه نشست:</span>
-        <code id="sessionIdDisplay">-</code>
-        <button id="newSessionBtn" class="btn-secondary" type="button">نشست جدید</button>
+
+      <div class="chat-header-actions">
+        <label class="mode-select-wrap" title="انتخاب صدای گوینده">
+          <span>گوینده:</span>
+          <select id="voiceSelect" class="mode-select">
+            <option value="male">مرد (آقا)</option>
+            <option value="female">زن (خانم)</option>
+          </select>
+        </label>
+        <button id="newChatBtn" class="btn-ghost" type="button">گفتگوی جدید</button>
+        <a href="/admin" class="btn-ghost nav-link">پنل فنی <span aria-hidden="true">↗</span></a>
       </div>
     </header>
 
-    <section class="card health-bar">
-      <div class="health-header">
-        <h2>وضعیت سلامت سرویس‌ها</h2>
-        <button id="refreshHealthBtn" class="btn-secondary" type="button">به‌روزرسانی</button>
+    <main id="chatMessages" class="chat-messages">
+      <div id="emptyState" class="empty-state">
+        <div class="empty-icon" aria-hidden="true"><span class="voice-wave"><i></i><i></i><i></i><i></i><i></i></span></div>
+        <h2>سلام! چطور می‌توانم کمکتان کنم؟</h2>
+        <p>صدایتان را ضبط کنید یا یک فایل صوتی بفرستید.</p>
       </div>
-      <div class="health-grid" id="healthGrid">
-        <div class="health-pill" data-svc="orchestrator">Orchestrator: <span>...</span></div>
-        <div class="health-pill" data-svc="stt">TerminalSTT: <span>...</span></div>
-        <div class="health-pill" data-svc="llm">TerminalLLM: <span>...</span></div>
-        <div class="health-pill" data-svc="tts">TerminalTTS: <span>...</span></div>
-      </div>
-      <div id="degradedBanner" class="banner warning hidden">
-        حالت کاهش‌یافته (Degraded Mode): سرویس TTS در دسترس نیست؛ پاسخ به‌صورت متنی نمایش داده می‌شود.
-      </div>
-    </section>
+    </main>
 
-    <section class="card controls-card">
-      <div class="control-row">
-        <label class="label">معماری LLM (Pattern):</label>
-        <div class="segmented" id="patternSelector" role="radiogroup" aria-label="LLM Architecture">
-          <button type="button" class="seg-btn active" data-pattern="single_call">Single Call</button>
-          <button type="button" class="seg-btn" data-pattern="routing">Routing</button>
-          <button type="button" class="seg-btn" data-pattern="tool_agent">Tool Agent</button>
-        </div>
-      </div>
+    <footer class="chat-composer">
+      <div class="composer-row">
+        <button id="recordBtn" class="btn-mic" type="button">
+          <span class="mic-icon" aria-hidden="true"></span>
+          <span id="recordBtnLabel">ضبط صدا و ارسال فوری</span>
+        </button>
 
-      <div class="input-row">
-        <button id="recordBtn" class="btn-primary" type="button">شروع ضبط میکروفون</button>
-        <label class="file-upload btn-secondary">
-          انتخاب فایل صوتی
-          <input id="audioFileInput" type="file" accept="audio/*" hidden />
+        <label class="btn-attach" title="انتخاب و ارسال فوری فایل صوتی">
+          <span class="attach-icon" aria-hidden="true">↥</span>
+          ارسال فایل صوتی
+          <input id="audioFileInput" type="file" accept="audio/*" />
         </label>
-        <span id="selectedFileLabel" class="muted">فایلی انتخاب نشده</span>
-        <button id="sendBtn" class="btn-accent" type="button" disabled>ارسال به Pipeline</button>
       </div>
-
-      <div class="stage-strip" id="stageStrip">
-        <span class="stage" data-stage="upload">۱. دریافت صوت</span>
-        <span class="stage" data-stage="stt">۲. STT</span>
-        <span class="stage" data-stage="decision">۳. Decision Layer</span>
-        <span class="stage" data-stage="llm">۴. Gemini LLM</span>
-        <span class="stage" data-stage="tts">۵. TTS</span>
-      </div>
-    </section>
-
-    <section class="grid-two">
-      <div class="card">
-        <h3>خروجی تبدیل گفتار به متن (STT)</h3>
-        <div class="kv"><span>متن تشخیص‌داده‌شده:</span> <p id="sttText" class="box-text">-</p></div>
-        <div class="kv"><span>وضعیت اعتبارسنجی:</span> <code id="sttValStatus">-</code></div>
-        <div class="kv"><span>هشدارهای Validator:</span> <div id="sttWarnings" class="tags">-</div></div>
-        <div class="kv"><span>تصمیم Orchestrator:</span> <code id="decisionInfo">-</code></div>
-      </div>
-
-      <div class="card">
-        <h3>پاسخ مدل زبانی و صوتی</h3>
-        <div class="meta-chips">
-          <span class="chip">Pattern: <strong id="usedPattern">-</strong></span>
-          <span class="chip">Route: <strong id="usedRoute">-</strong></span>
-          <span class="chip">API Calls: <strong id="apiCalls">-</strong></span>
-          <span class="chip">Tokens: <strong id="tokenUsage">-</strong></span>
-        </div>
-        <p id="llmText" class="box-text answer-box">-</p>
-        <div class="audio-wrap">
-          <audio id="ttsAudioPlayer" controls></audio>
-        </div>
-        <div class="kv">
-          <span>ابزارهای اجراشده (Tool Calls):</span>
-          <pre id="toolCallsBox" class="code-box">[]</pre>
-        </div>
-      </div>
-    </section>
-
-    <section class="card">
-      <h3>زمان‌سنجی مراحل (Latency Breakdown)</h3>
-      <div class="metrics-grid">
-        <div class="metric"><span>STT</span><strong id="latStt">-</strong></div>
-        <div class="metric"><span>LLM</span><strong id="latLlm">-</strong></div>
-        <div class="metric"><span>TTS</span><strong id="latTts">-</strong></div>
-        <div class="metric"><span>Overhead</span><strong id="latOver">-</strong></div>
-        <div class="metric highlight"><span>End-to-End</span><strong id="latE2e">-</strong></div>
-      </div>
-    </section>
-
-    <section class="card">
-      <h3>تاریخچه گفتگو در نشست فعلی</h3>
-      <div id="conversationHistory" class="history-list"></div>
-    </section>
+      <p class="composer-hint">ضبط با زدن دکمهٔ توقف به‌صورت خودکار ارسال می‌شود.</p>
+    </footer>
   </div>
+
   <script src="/static/app.js"></script>
 </body>
 </html>

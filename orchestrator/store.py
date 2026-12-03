@@ -1,6 +1,8 @@
 """SQLite + TTL in-memory Session Store and Ephemeral Audio Cache."""
 from __future__ import annotations
 
+from collections import deque
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import sqlite3
@@ -218,3 +220,24 @@ class AudioCache:
         expired = [k for k, (exp, _) in self._items.items() if exp <= now]
         for k in expired:
             self._items.pop(k, None)
+
+
+class TraceStore:
+    """In-memory ring buffer of recent pipeline executions for the /admin diagnostics view."""
+
+    def __init__(self, max_items: int = 50):
+        self._lock = threading.Lock()
+        self._items: deque[dict[str, Any]] = deque(maxlen=max_items)
+
+    def record(self, trace: dict[str, Any]) -> None:
+        entry = {
+            "recorded_at": datetime.now(timezone.utc).isoformat(),
+            **trace,
+        }
+        with self._lock:
+            self._items.appendleft(entry)
+
+    def list_recent(self, limit: int = 25) -> list[dict[str, Any]]:
+        with self._lock:
+            return list(self._items)[:limit]
+

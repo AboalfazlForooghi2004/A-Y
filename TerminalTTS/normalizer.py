@@ -80,20 +80,61 @@ def int_to_persian(n: int) -> str:
     return " و ".join(reversed(groups))
 
 
+def chunk_with_zeros_to_persian(chunk: str) -> str:
+    """Read a digit chunk in Persian while explicitly speaking every leading zero."""
+    if not chunk:
+        return ""
+    if set(chunk) == {"0"}:
+        return " ".join(["صفر"] * len(chunk))
+    leading_zeros = len(chunk) - len(chunk.lstrip("0"))
+    prefix = ("صفر " * leading_zeros) if leading_zeros else ""
+    return f"{prefix}{int_to_persian(int(chunk))}".strip()
+
+
+def format_4322(digits: str) -> str:
+    """Read an 11-digit number using the 4-3-2-2 method and explicit zeros."""
+    groups = (digits[0:4], digits[4:7], digits[7:9], digits[9:11])
+    return "، ".join(chunk_with_zeros_to_persian(g) for g in groups)
+
+
+def format_4444(digits: str) -> str:
+    """Read a 16-digit card/account number in 4-4-4-4 chunks with explicit zeros."""
+    groups = (digits[0:4], digits[4:8], digits[8:12], digits[12:16])
+    return "، ".join(chunk_with_zeros_to_persian(g) for g in groups)
+
+
 def number_token_to_persian(token: str) -> str:
     clean = token.translate(_DIGIT_MAP).replace(",", "").replace("٬", "").replace("٫", ".")
     if "." in clean:
         left, right = clean.split(".", 1)
-        left_w = int_to_persian(int(left)) if left.lstrip("-").isdigit() else left
+        left_w = (
+            chunk_with_zeros_to_persian(left)
+            if (len(left) > 1 and left.startswith("0") and left.isdigit())
+            else (int_to_persian(int(left)) if left.lstrip("-").isdigit() else left)
+        )
         if right.isdigit():
-            # Read 1-2 decimal digits naturally; longer decimals digit-by-digit
-            if len(right) <= 2:
-                right_w = int_to_persian(int(right))
-                unit = "دهم" if len(right) == 1 else "صدم"
-                return f"{left_w} ممیز {right_w} {unit}" if left.lstrip("-") != "0" else f"صفر ممیز {right_w} {unit}"
-            digit_words = " ".join(int_to_persian(int(d)) for d in right)
-            return f"{left_w} ممیز {digit_words}"
+            # If fractional part has a leading zero (e.g., 10.05) or >2 digits, read digit-by-digit
+            if right.startswith("0") or len(right) > 2:
+                digit_words = " ".join("صفر" if d == "0" else int_to_persian(int(d)) for d in right)
+                return f"{left_w} ممیز {digit_words}"
+            right_w = int_to_persian(int(right))
+            unit = "دهم" if len(right) == 1 else "صدم"
+            return f"{left_w} ممیز {right_w} {unit}" if left.lstrip("-") != "0" else f"صفر ممیز {right_w} {unit}"
         return clean
+    if clean.isdigit():
+        if len(clean) == 11 and clean.startswith("0"):
+            return format_4322(clean)
+        if len(clean) == 16:
+            return format_4444(clean)
+        if len(clean) > 1 and clean.startswith("0"):
+            if len(clean) <= 4:
+                return chunk_with_zeros_to_persian(clean)
+            # Other leading-zero codes (e.g., 10-digit national ID): group in 3-3-2-2 or 4-digit chunks
+            if len(clean) == 10:
+                return "، ".join(chunk_with_zeros_to_persian(g) for g in (clean[0:3], clean[3:6], clean[6:8], clean[8:10]))
+            chunks = [clean[i:i + 3] for i in range(0, len(clean), 3)]
+            return "، ".join(chunk_with_zeros_to_persian(c) for c in chunks)
+        return int_to_persian(int(clean))
     if clean.lstrip("-").isdigit():
         return int_to_persian(int(clean))
     return token
@@ -140,6 +181,18 @@ def normalize_for_speech(text: str) -> str:
 
     s = _replace_dates(s)
     s = _replace_times(s)
+
+    # Convert formatted 11-digit phone numbers (4-3-2-2) and 16-digit card numbers (4-4-4-4)
+    s = re.sub(
+        r"(?<!\d)(0\d{3})[-\s](\d{3})[-\s](\d{2})[-\s](\d{2})(?!\d)",
+        lambda m: format_4322("".join(m.groups())),
+        s,
+    )
+    s = re.sub(
+        r"(?<!\d)(\d{4})[-\s](\d{4})[-\s](\d{4})[-\s](\d{4})(?!\d)",
+        lambda m: format_4444("".join(m.groups())),
+        s,
+    )
 
     # Convert remaining numbers (including thousand-separated & decimals)
     s = re.sub(

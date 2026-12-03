@@ -60,10 +60,12 @@ class ToolRegistry:
 def build_default_registry() -> ToolRegistry:
     from .calculator import CalculatorTool
     from .datetime_tool import CurrentDateTimeTool
+    from .market_prices import MarketPricesTool
     from .unit_converter import UnitConversionTool
 
     reg = ToolRegistry()
     reg.register(CalculatorTool())
     reg.register(CurrentDateTimeTool())
     reg.register(UnitConversionTool())
+    reg.register(MarketPricesTool())
     return reg

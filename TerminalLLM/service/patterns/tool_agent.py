@@ -1,6 +1,7 @@
 """Pattern 6: Tool Agent using real Gemini function calling and real deterministic tools."""
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any
 
@@ -11,10 +12,10 @@ from ..tools.base import ToolRegistry
 from .base import BASE_SYSTEM_PROMPT, BaseLLMPattern, build_contents, build_stt_warning_note
 
 _TOOL_AGENT_GUIDANCE = (
-    "\nابزارهای واقعی در اختیار داری (calculator, current_datetime, unit_conversion).\n"
+    "\nابزارهای واقعی در اختیار داری (calculator, current_datetime, unit_conversion, get_market_prices).\n"
     "قواعد استفاده از ابزار:\n"
-    "1. برای محاسبات ریاضی، تاریخ/ساعت فعلی یا تبدیل واحد حتماً ابزار مربوطه را صدا بزن و عدد ساختگی نگو.\n"
-    "2. پس از دریافت نتیجه واقعی ابزار، پاسخ نهایی را به فارسی روان و دقیق بنویس."
+    "1. برای محاسبات ریاضی، تاریخ/ساعت فعلی، تبدیل واحد یا قیمت لحظه‌ای ارز/طلا/سکه/رمزارز حتماً ابزار مربوطه را صدا بزن و عدد ساختگی نگو.\n"
+    "2. قیمت‌های بازار ایران را معمولاً به تومان (و در صورت نیاز به همراه درصد تغییر یا دلار برای انس/رمزارز) به فارسی روان و دقیق بیان کن."
 )
 
 
@@ -64,7 +65,7 @@ async def run_tool_loop(
         for fc in res.function_calls:
             tname = fc.get("name", "")
             targs = fc.get("args", {}) or {}
-            tool_out, record = tool_registry.execute(tname, targs)
+            tool_out, record = await asyncio.to_thread(tool_registry.execute, tname, targs)
             tool_calls.append(record)
             fn_response_parts.append(
                 {

@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from app import create_app
 from config import TTSConfig
-from engine import BaseTTSEngine
+from engine import BaseTTSEngine, resolve_voice_name
 
 
 class FakeTTSEngine(BaseTTSEngine):
@@ -66,14 +66,16 @@ def test_tts_endpoints_and_bearer_auth(tmp_path):
         assert r_wav.headers["x-request-id"] == "trace-tts-1"
         assert r_wav.content[:4] == b"RIFF"
 
-        # JSON Base64 response
+        # JSON Base64 response with female voice alias
         r_b64 = client.post(
             "/v1/synthesize",
-            json={"request_id": "r2", "text": "فاصله 3 km است", "response_format": "json_base64"},
+            json={"request_id": "r2", "text": "فاصله 3 km است", "voice": "female", "response_format": "json_base64"},
             headers={"Authorization": "Bearer tts-secret-123"},
         )
         assert r_b64.status_code == 200
         data = r_b64.json()
         assert data["status"] == "ok"
+        assert data["model_info"]["model"] == "fa_IR-mana-medium"
+        assert resolve_voice_name("male", "fa_IR-gyro-medium") == "fa_IR-gyro-medium"
         assert "سه کیلومتر" in data["normalized_text"]
         assert base64.b64decode(data["audio_base64"])[:4] == b"RIFF"

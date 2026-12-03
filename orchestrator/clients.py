@@ -94,19 +94,22 @@ class ServiceClients:
         except httpx.HTTPError as exc:
             raise DownstreamError("llm", "LLM_HTTP_ERROR", str(exc), status_code=502) from exc
 
-    async def _call_tts_once(self, base_url: str, text: str, request_id: str) -> dict[str, Any]:
+    async def _call_tts_once(self, base_url: str, text: str, request_id: str, voice: str | None = None) -> dict[str, Any]:
         url = f"{base_url}/v1/synthesize"
         headers = self._headers(request_id, self.config.tts_api_token)
         headers["Accept"] = "audio/wav"
         timeout = httpx.Timeout(self.config.tts_timeout_seconds, connect=4.0)
+        body: dict[str, Any] = {
+            "request_id": request_id,
+            "text": text,
+            "language": "fa",
+            "response_format": "wav",
+        }
+        if voice:
+            body["voice"] = voice
         resp = await self._client.post(
             url,
-            json={
-                "request_id": request_id,
-                "text": text,
-                "language": "fa",
-                "response_format": "wav",
-            },
+            json=body,
             headers=headers,
             timeout=timeout,
         )
@@ -141,16 +144,17 @@ class ServiceClients:
         *,
         text: str,
         request_id: str,
+        voice: str | None = None,
     ) -> tuple[dict[str, Any] | None, bool, str | None]:
         """Try primary TTS_URL; on failure try optional TTS_FALLBACK_URL; else return degraded None."""
         try:
-            res = await self._call_tts_once(self.config.tts_url, text, request_id)
+            res = await self._call_tts_once(self.config.tts_url, text, request_id, voice=voice)
             return res, False, None
         except Exception as primary_exc:
             logger.warning("Primary TTS failed (%s): %s", self.config.tts_url, type(primary_exc).__name__)
             if self.config.tts_fallback_enabled and self.config.tts_fallback_url and self.config.tts_fallback_url != self.config.tts_url:
                 try:
-                    res = await self._call_tts_once(self.config.tts_fallback_url, text, request_id)
+                    res = await self._call_tts_once(self.config.tts_fallback_url, text, request_id, voice=voice)
                     return res, True, None
                 except Exception as fb_exc:
                     logger.warning("Fallback TTS failed (%s): %s", self.config.tts_fallback_url, type(fb_exc).__name__)

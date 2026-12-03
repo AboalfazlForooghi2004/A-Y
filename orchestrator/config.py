@@ -33,6 +33,9 @@ class OrchestratorConfig:
     llm_api_token: str
     tts_api_token: str
     default_llm_pattern: str
+    gemini_api_key: str
+    gemini_model: str
+    default_tts_voice: str
 
     @classmethod
     def from_env(cls) -> "OrchestratorConfig":
@@ -43,6 +46,7 @@ class OrchestratorConfig:
         default_pat = os.getenv("LLM_DEFAULT_PATTERN", "single_call").strip() or "single_call"
         if default_pat not in ("single_call", "routing", "tool_agent"):
             default_pat = "single_call"
+        api_key = os.getenv("GEMINI_API_KEY", "").strip() or os.getenv("GOOGLE_API_KEY", "").strip()
         return cls(
             host=os.getenv("ORCHESTRATOR_HOST", "127.0.0.1"),
             port=int(os.getenv("ORCHESTRATOR_PORT", "8000")),
@@ -63,4 +67,7 @@ class OrchestratorConfig:
             llm_api_token=os.getenv("LLM_API_TOKEN", "").strip(),
             tts_api_token=os.getenv("TTS_API_TOKEN", "").strip(),
             default_llm_pattern=default_pat,
+            gemini_api_key=api_key,
+            gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite").strip() or "gemini-3.1-flash-lite",
+            default_tts_voice=os.getenv("TTS_DEFAULT_VOICE", "male").strip() or "male",
         )

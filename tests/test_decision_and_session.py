@@ -16,24 +16,19 @@ def test_decision_layer_three_levels():
     )
     assert d2.action == "re_record"
 
-    # High-Risk Ambiguity: ambiguous numeric format
+    # Soft Warning (including numeric/low confidence) -> proceeds to Orchestrator Text-Fixer + Main LLM
     d3 = evaluate_stt_result(
-        {"status": "ok", "validation_status": "needs_review", "text": "نمره 6, 5", "warnings": ["ambiguous_numeric_format"], "ambiguous_numbers": ["6, 5"]}
-    )
-    assert d3.action == "clarify_stt"
-
-    # High-Risk Ambiguity: very low prob on numeric/action word
-    d4 = evaluate_stt_result(
-        {"status": "ok", "validation_status": "needs_review", "text": "۱۵ کیلومتر", "warnings": ["low_word_confidence"], "low_confidence_words": [{"word": "۱۵", "probability": 0.42}]}
-    )
-    assert d4.action == "clarify_stt"
-
-    # Soft Warning: low confidence on non-critical word -> proceeds to LLM!
-    d5 = evaluate_stt_result(
         {"status": "ok", "validation_status": "needs_review", "text": "هوای امروز چطور است", "warnings": ["low_word_confidence"], "low_confidence_words": [{"word": "چطور", "probability": 0.69}]}
     )
-    assert d5.action == "proceed_to_llm"
-    assert d5.reason == "soft_warning_pass_through"
+    assert d3.action == "proceed_to_llm"
+    assert d3.reason == "soft_warning_pass_through"
+
+    # Clean STT -> proceeds to LLM
+    d4 = evaluate_stt_result(
+        {"status": "ok", "validation_status": "no_warning", "text": "سلام", "warnings": []}
+    )
+    assert d4.action == "proceed_to_llm"
+    assert d4.reason == "stt_no_warning"
 
 
 def test_session_store_cross_pattern_history():

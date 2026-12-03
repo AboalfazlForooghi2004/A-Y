@@ -1,218 +1,24 @@
 (() => {
   let sessionId = localStorage.getItem("voice_session_id") || newSessionId();
-  let selectedPattern = "single_call";
-  let pendingBlob = null;
-  let pendingFilename = "mic.webm";
-  let pendingSource = "audio_file";
   let mediaRecorder = null;
   let audioChunks = [];
+  let isSending = false;
 
   const $ = (id) => document.getElementById(id);
+
+  // Restore saved voice gender preference
+  const savedVoice = localStorage.getItem("voice_gender") || "male";
+  if ($("voiceSelect")) {
+    $("voiceSelect").value = savedVoice;
+    $("voiceSelect").addEventListener("change", () => {
+      localStorage.setItem("voice_gender", $("voiceSelect").value);
+    });
+  }
 
   function newSessionId() {
     const id = "sess-" + Math.random().toString(16).slice(2, 12);
     localStorage.setItem("voice_session_id", id);
     return id;
-  }
-
-  function updateSessionUI() {
-    $("sessionIdDisplay").textContent = sessionId;
-  }
-
-  function setStage(stageName, stateClass) {
-    document.querySelectorAll("#stageStrip .stage").forEach((el) => {
-      if (stageName === "reset") {
-        el.className = "stage";
-      } else if (el.dataset.stage === stageName) {
-        el.className = "stage " + stateClass;
-      }
-    });
-  }
-
-  async function refreshHealth() {
-    try {
-      const resp = await fetch("/v1/services/health");
-      const data = await resp.json();
-      setPill("orchestrator", data.orchestrator?.status || "ready", "");
-      const svcs = data.services || {};
-      ["stt", "llm", "tts"].forEach((name) => {
-        const info = svcs[name] || {};
-        const st = info.status || "unknown";
-        const extra = info.url ? ` (${info.url})` : "";
-        setPill(name, st, extra);
-      });
-    } catch (e) {
-      setPill("orchestrator", "unreachable", "");
-    }
-  }
-
-  function setPill(name, status, extra) {
-    const el = document.querySelector(`.health-pill[data-svc="${name}"]`);
-    if (!el) return;
-    el.classList.remove("ok", "bad");
-    el.classList.add(status === "ready" ? "ok" : "bad");
-    el.querySelector("span").textContent = status + extra;
-  }
-
-  document.querySelectorAll("#patternSelector .seg-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll("#patternSelector .seg-btn").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      selectedPattern = btn.dataset.pattern;
-    });
-  });
-
-  $("newSessionBtn").addEventListener("click", () => {
-    sessionId = newSessionId();
-    updateSessionUI();
-    $("conversationHistory").innerHTML = "";
-  });
-
-  $("refreshHealthBtn").addEventListener("click", refreshHealth);
-
-  $("audioFileInput").addEventListener("change", (ev) => {
-    const file = ev.target.files?.[0];
-    if (!file) return;
-    pendingBlob = file;
-    pendingFilename = file.name;
-    pendingSource = "audio_file";
-    $("selectedFileLabel").textContent = `${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
-    $("sendBtn").disabled = false;
-  });
-
-  $("recordBtn").addEventListener("click", async () => {
-    if (mediaRecorder && mediaRecorder.state === "recording") {
-      mediaRecorder.stop();
-      $("recordBtn").textContent = "شروع ضبط میکروفون";
-      $("recordBtn").classList.remove("recording");
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      audioChunks = [];
-      mediaRecorder = new MediaRecorder(stream);
-      mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) audioChunks.push(e.data); };
-      mediaRecorder.onstop = () => {
-        stream.getTracks().forEach((t) => t.stop());
-        pendingBlob = new Blob(audioChunks, { type: mediaRecorder.mimeType || "audio/webm" });
-        pendingFilename = "mic_recording.webm";
-        pendingSource = "microphone";
-        $("selectedFileLabel").textContent = `ضبط میکروفون (${(pendingBlob.size / 1024).toFixed(1)} KB)`;
-        $("sendBtn").disabled = false;
-      };
-      mediaRecorder.start();
-      $("recordBtn").textContent = "توقف ضبط";
-      $("recordBtn").classList.add("recording");
-    } catch (err) {
-      alert("دسترسی به میکروفون امکان‌پذیر نیست: " + err.message);
-    }
-  });
-
-  $("sendBtn").addEventListener("click", async () => {
-    if (!pendingBlob) return;
-    $("sendBtn").disabled = true;
-    $("degradedBanner").classList.add("hidden");
-    setStage("reset");
-    setStage("upload", "active");
-
-    const form = new FormData();
-    form.append("file", pendingBlob, pendingFilename);
-    form.append("session_id", sessionId);
-    form.append("pattern", selectedPattern);
-    form.append("source", pendingSource);
-
-    try {
-      setStage("upload", "done");
-      setStage("stt", "active");
-      const resp = await fetch("/v1/voice/turn", { method: "POST", body: form });
-      const data = await resp.json();
-      if (!resp.ok) {
-        throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail));
-      }
-
-      sessionId = data.session_id || sessionId;
-      localStorage.setItem("voice_session_id", sessionId);
-      updateSessionUI();
-
-      // Populate STT
-      const stt = data.stt || {};
-      $("sttText").textContent = stt.text || "(خالی)";
-      $("sttValStatus").textContent = stt.validation_status || "-";
-      const warnBox = $("sttWarnings");
-      warnBox.innerHTML = "";
-      (data.warnings || []).forEach((w) => {
-        const span = document.createElement("span");
-        span.className = "tag";
-        span.textContent = w;
-        warnBox.appendChild(span);
-      });
-      if (!(data.warnings || []).length) warnBox.textContent = "بدون هشدار";
-
-      const dec = data.decision || {};
-      $("decisionInfo").textContent = `${dec.action || "-"} (${dec.reason || "-"})`;
-      setStage("stt", "done");
-      setStage("decision", dec.action === "proceed_to_llm" ? "done" : "warn");
-
-      // Populate LLM
-      const llm = data.llm || {};
-      $("usedPattern").textContent = llm.pattern || "-";
-      $("usedRoute").textContent = llm.route || "—";
-      $("apiCalls").textContent = llm.usage?.api_calls ?? "-";
-      const inTok = llm.usage?.input_tokens;
-      const outTok = llm.usage?.output_tokens;
-      $("tokenUsage").textContent = inTok != null ? `${inTok} + ${outTok}` : "-";
-      $("llmText").textContent = llm.text || data.clarification_text || "-";
-      $("toolCallsBox").textContent = JSON.stringify(llm.tool_calls || [], null, 2);
-      setStage("llm", llm.text ? (llm.status === "error" ? "warn" : "done") : "warn");
-
-      // Populate TTS
-      const tts = data.tts || {};
-      const audioEl = $("ttsAudioPlayer");
-      if (tts.audio_url) {
-        audioEl.src = tts.audio_url;
-        audioEl.play().catch(() => {});
-        setStage("tts", "done");
-      } else {
-        audioEl.removeAttribute("src");
-        audioEl.load();
-        setStage("tts", "warn");
-      }
-      if (data.degraded_mode) {
-        $("degradedBanner").classList.remove("hidden");
-      }
-
-      // Latencies
-      const t = data.timing_ms || {};
-      $("latStt").textContent = t.stt != null ? `${t.stt} ms` : "-";
-      $("latLlm").textContent = t.llm != null ? `${t.llm} ms` : "-";
-      $("latTts").textContent = t.tts != null ? `${t.tts} ms` : "-";
-      $("latOver").textContent = t.orchestrator_overhead != null ? `${t.orchestrator_overhead} ms` : "-";
-      $("latE2e").textContent = t.end_to_end != null ? `${t.end_to_end} ms` : "-";
-
-      await loadSessionHistory();
-      await refreshHealth();
-    } catch (err) {
-      alert("خطا در پردازش درخواست: " + err.message);
-    } finally {
-      $("sendBtn").disabled = false;
-    }
-  });
-
-  async function loadSessionHistory() {
-    try {
-      const resp = await fetch(`/v1/sessions/${encodeURIComponent(sessionId)}`);
-      const data = await resp.json();
-      const box = $("conversationHistory");
-      box.innerHTML = "";
-      (data.messages || []).forEach((m) => {
-        const div = document.createElement("div");
-        div.className = "hist-item";
-        const roleLabel = m.role === "user" ? "کاربر" : "دستیار";
-        const meta = m.pattern ? ` [${m.pattern}${m.route ? ":" + m.route : ""}]` : "";
-        div.innerHTML = `<span class="hist-role">${roleLabel}${meta}:</span> ${escapeHtml(m.content)}`;
-        box.appendChild(div);
-      });
-    } catch (_) {}
   }
 
   function escapeHtml(str) {
@@ -222,7 +28,246 @@
       .replaceAll(">", "&gt;");
   }
 
-  updateSessionUI();
-  refreshHealth();
-  loadSessionHistory();
+  function setStatus(text, state = "online") {
+    $("statusText").textContent = text;
+    $("statusDot").className = "dot " + state;
+  }
+
+  function hideEmptyState() {
+    const empty = $("emptyState");
+    if (empty) empty.classList.add("hidden");
+  }
+
+  function showEmptyState() {
+    const empty = $("emptyState");
+    if (empty) empty.classList.remove("hidden");
+  }
+
+  function scrollToBottom() {
+    const container = $("chatMessages");
+    container.scrollTop = container.scrollHeight;
+  }
+
+  function appendUserBubble(text) {
+    hideEmptyState();
+    const wrap = document.createElement("div");
+    wrap.className = "msg-row user";
+    wrap.innerHTML = `
+      <div class="bubble user-bubble">
+        <div class="bubble-text">${escapeHtml(text || "پیام صوتی")}</div>
+      </div>
+    `;
+    $("chatMessages").appendChild(wrap);
+    scrollToBottom();
+    return wrap;
+  }
+
+  function revealSpokenReply(element, text) {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const characters = typeof Intl.Segmenter === "function"
+      ? Array.from(new Intl.Segmenter("fa").segment(text), ({ segment }) => segment)
+      : Array.from(text);
+    const duration = Math.min(2800, Math.max(450, characters.length * 22));
+    const visibleText = document.createElement("span");
+    const fullText = document.createElement("span");
+    visibleText.setAttribute("aria-hidden", "true");
+    visibleText.className = "bubble-text-revealing";
+    fullText.className = "bubble-text-accessible";
+    fullText.textContent = text;
+    element.replaceChildren(fullText, visibleText);
+
+    const container = $("chatMessages");
+    let startedAt;
+    let displayed = 0;
+
+    function revealFrame(now) {
+      if (!element.isConnected) return;
+      startedAt ??= now;
+      const progress = Math.min(1, (now - startedAt) / duration);
+      const count = Math.max(1, Math.ceil(progress * characters.length));
+      const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 20;
+
+      if (progress === 1) {
+        element.textContent = text;
+      } else {
+        if (count !== displayed) {
+          visibleText.textContent = characters.slice(0, count).join("");
+          displayed = count;
+        }
+        requestAnimationFrame(revealFrame);
+      }
+      if (atBottom) scrollToBottom();
+    }
+
+    requestAnimationFrame(revealFrame);
+  }
+
+  function appendAssistantBubble(text, audioUrl = null, note = null, autoPlay = false) {
+    hideEmptyState();
+    const wrap = document.createElement("div");
+    wrap.className = "msg-row assistant";
+    const bubble = document.createElement("div");
+    bubble.className = "bubble assistant-bubble";
+
+    const textEl = document.createElement("div");
+    textEl.className = "bubble-text";
+    const reply = text || "پاسخی دریافت نشد.";
+    textEl.textContent = reply;
+    bubble.appendChild(textEl);
+
+    if (audioUrl) {
+      const audio = document.createElement("audio");
+      audio.controls = true;
+      audio.className = "bubble-audio";
+      audio.src = audioUrl;
+      bubble.appendChild(audio);
+      if (autoPlay) {
+        audio.play().catch(() => {});
+      }
+    }
+
+    if (note) {
+      const noteEl = document.createElement("div");
+      noteEl.className = "bubble-note";
+      noteEl.textContent = note;
+      bubble.appendChild(noteEl);
+    }
+
+    wrap.appendChild(bubble);
+    $("chatMessages").appendChild(wrap);
+    if (audioUrl && autoPlay) revealSpokenReply(textEl, reply);
+    scrollToBottom();
+    return wrap;
+  }
+
+  function appendTypingBubble() {
+    hideEmptyState();
+    const wrap = document.createElement("div");
+    wrap.className = "msg-row assistant";
+    wrap.innerHTML = `
+      <div class="bubble assistant-bubble typing-bubble">
+        <span>در حال گوش دادن و پاسخ‌گویی...</span>
+      </div>
+    `;
+    $("chatMessages").appendChild(wrap);
+    scrollToBottom();
+    return wrap;
+  }
+
+  async function sendAudioTurn(blob, filename, source) {
+    if (!blob || isSending) return;
+    isSending = true;
+    $("recordBtn").disabled = true;
+    $("audioFileInput").disabled = true;
+    setStatus("در حال پردازش...", "busy");
+
+    const voice = ($("voiceSelect") && $("voiceSelect").value) || "male";
+    const userBubble = appendUserBubble("🎤 پیام صوتی ارسال شد...");
+    const typingBubble = appendTypingBubble();
+
+    const form = new FormData();
+    form.append("file", blob, filename);
+    form.append("session_id", sessionId);
+    form.append("pattern", "auto");
+    form.append("voice", voice);
+    form.append("source", source);
+
+    try {
+      const resp = await fetch("/v1/voice/turn", { method: "POST", body: form });
+      const data = await resp.json();
+      typingBubble.remove();
+
+      if (!resp.ok) {
+        const msg = typeof data.detail === "string" ? data.detail : "متأسفانه خطایی رخ داد.";
+        appendAssistantBubble(msg, null, null);
+        setStatus("آماده گفتگو", "online");
+        return;
+      }
+
+      sessionId = data.session_id || sessionId;
+      localStorage.setItem("voice_session_id", sessionId);
+
+      const userText = (data.planner && data.planner.fixed_text) || (data.stt && data.stt.text) || "پیام صوتی";
+      userBubble.querySelector(".bubble-text").textContent = userText;
+
+      const replyText = (data.llm && data.llm.text) || data.clarification_text || "پاسخی دریافت نشد.";
+      const audioUrl = (data.tts && data.tts.audio_url) ? data.tts.audio_url : null;
+      const note = (data.degraded_mode && !audioUrl) ? "پخش صوتی موقتاً در دسترس نیست." : null;
+
+      appendAssistantBubble(replyText, audioUrl, note, Boolean(audioUrl));
+      setStatus("آماده گفتگو", "online");
+    } catch (_) {
+      typingBubble.remove();
+      appendAssistantBubble("ارتباط با سرور برقرار نشد.", null, null);
+      setStatus("قطع ارتباط", "warn");
+    } finally {
+      isSending = false;
+      $("recordBtn").disabled = false;
+      $("audioFileInput").disabled = false;
+      $("audioFileInput").value = "";
+    }
+  }
+
+  $("newChatBtn").addEventListener("click", () => {
+    sessionId = newSessionId();
+    const box = $("chatMessages");
+    box.querySelectorAll(".msg-row").forEach((n) => n.remove());
+    showEmptyState();
+  });
+
+  $("audioFileInput").addEventListener("change", (ev) => {
+    const file = ev.target.files?.[0];
+    if (!file) return;
+    sendAudioTurn(file, file.name, "audio_file");
+  });
+
+  $("recordBtn").addEventListener("click", async () => {
+    if (mediaRecorder && mediaRecorder.state === "recording") {
+      mediaRecorder.stop();
+      $("recordBtn").classList.remove("recording");
+      $("recordBtnLabel").textContent = "ضبط صدا و ارسال فوری";
+      return;
+    }
+    if (isSending) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      audioChunks = [];
+      mediaRecorder = new MediaRecorder(stream);
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data.size > 0) audioChunks.push(e.data);
+      };
+      mediaRecorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || "audio/webm" });
+        // Instantly send when done speaking!
+        sendAudioTurn(blob, "mic_recording.webm", "microphone");
+      };
+      mediaRecorder.start();
+      $("recordBtn").classList.add("recording");
+      $("recordBtnLabel").textContent = "توقف و ارسال فوری";
+      setStatus("در حال ضبط صدا...", "busy");
+    } catch (err) {
+      alert("دسترسی به میکروفون امکان‌پذیر نیست: " + err.message);
+    }
+  });
+
+  async function restoreHistory() {
+    try {
+      const resp = await fetch(`/v1/sessions/${encodeURIComponent(sessionId)}`);
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const msgs = data.messages || [];
+      if (!msgs.length) return;
+      msgs.forEach((m) => {
+        if (m.role === "user") {
+          appendUserBubble(m.content);
+        } else {
+          appendAssistantBubble(m.content, null, null, false);
+        }
+      });
+    } catch (_) {}
+  }
+
+  restoreHistory();
 })();
