@@ -25,6 +25,14 @@ if str(_ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(_ROOT_DIR))
 
 try:
+    from dotenv import load_dotenv  # type: ignore
+    load_dotenv(_ROOT_DIR / ".env", override=False)
+except ImportError:
+    pass
+
+os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+
+try:
     from shared.logging_utils import configure_logging, request_id_var
     logger = configure_logging("stt", os.getenv("LOG_LEVEL", "INFO"))
 except ImportError:
