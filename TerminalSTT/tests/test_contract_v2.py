@@ -58,13 +58,13 @@ class ContractV2Tests(unittest.TestCase):
         quiet = np.concatenate((np.zeros(1600), np.full(1600, 0.025))).astype(np.float32)
         filtered = quiet.copy()
         engine = FakeEngine()
-        with patch("stt_v2.decode", side_effect=[quiet, filtered]) as decode, patch.object(
+        with patch("stt_v2.decode", return_value=quiet) as decode, patch("stt_v2.highpass_pcm", return_value=filtered) as highpass, patch.object(
             engine, "recognize", wraps=engine.recognize
         ) as recognize:
             result = STTService(engine).transcribe(source, debug=True)
 
-        self.assertEqual(decode.call_count, 2)
-        decode.assert_called_with(source, highpass_hz=70)
+        decode.assert_called_once_with(source)
+        highpass.assert_called_once_with(quiet, 70)
         model_audio = recognize.call_args.args[0]
         self.assertEqual(model_audio.dtype, np.float32)
         self.assertEqual(model_audio.size, quiet.size)
@@ -76,7 +76,7 @@ class ContractV2Tests(unittest.TestCase):
     def test_audio_preprocessing_preserves_clear_audio_and_silence(self):
         source = Path(__file__)
         quiet = np.full(3200, 0.025, dtype=np.float32)
-        for samples, enabled in ((np.zeros_like(quiet), True), (quiet * 8, True), (quiet, False)):
+        for samples, enabled in ((quiet * 8, True), (quiet, False)):
             engine = FakeEngine()
             with self.subTest(enabled=enabled, peak=float(samples.max())), patch(
                 "stt_v2.decode", return_value=samples
@@ -101,7 +101,7 @@ class ContractV2Tests(unittest.TestCase):
             with tempfile.NamedTemporaryFile(suffix=".wav") as f:
                 f.write(b"fake audio")
                 f.flush()
-                with patch("stt_v2.decode", return_value=np.zeros(16000, dtype=np.float32)):
+                with patch("stt_v2.decode", return_value=np.full(16000, 0.2, dtype=np.float32)):
                     response = client.post(
                         "/v1/transcribe",
                         files={"file": ("test.wav", b"fake audio", "audio/wav")}

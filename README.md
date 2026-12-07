@@ -161,6 +161,20 @@ Pop-Location
 
 تست‌ها قرارداد API، خطاهای ارتباطی، تنظیمات deployment و رفتار موتورهای آزمایشی را می‌سنجند؛ جایگزین اجرای واقعی Whisper، Gemini یا Piper نیستند.
 
+## STT performance tuning
+
+پیش‌پردازش صدای کم‌حجم اکنون پس از یک بار Decode، با High-pass در حافظه انجام می‌شود. برای سکوت دیجیتال کامل مدل فراخوانی نمی‌شود؛ صدای ضعیف غیرصفر همچنان وارد مدل خواهد شد. تنظیم‌های `STT_BEAM_SIZE` (پیش‌فرض 5)، `STT_VAD_THRESHOLD` (0.5) و `STT_CONFIDENCE_THRESHOLD` (0.75) از `.env` و Compose اعمال می‌شوند. `timing.total_rtf` زمان کل را در کنار RTF مدل گزارش می‌کند.
+
+برای مقایسه سرعت و کیفیت روی گفتار واقعی، فایل JSONL جداگانه با مسیر صوت نسبت به Manifest و متن مرجع دستی آماده کنید (مثلاً `{"audio":"sample.wav","text":"چند روز مرخصی دارم؟"}`). سپس با وابستگی‌های کامل STT نصب‌شده:
+
+```bash
+python TerminalSTT/scripts/benchmark_stt.py samples/manifest.jsonl --model small --beams 5 3 10 --output results/stt-comparison.json
+```
+
+گزارش WER/CER و RTF را برای هر Beam و هر نمونه ذخیره می‌کند. قبل از تغییر پیش‌فرض‌ها کیفیت اعداد و تاریخ‌ها را هم دستی بررسی کنید. بهبود WER روی گفتار واقعی هنوز تأیید نشده است. خروجی‌هایی که حاوی صوت یا متن خصوصی کارکنان هستند را منتشر نکنید.
+
+GitHub Actions روی push به main، pull request و اجرای دستی، تست‌های تیم، STT و TTS را بدون کلید API و وزن مدل اجرا می‌کند.
+
 ## ساختار مخزن
 
 ```text

@@ -15,6 +15,7 @@ from pathlib import Path
 
 import httpx
 import numpy as np
+from scipy.signal import butter, sosfilt
 
 SAMPLE_RATE = 16000
 MAX_SECONDS = 120
@@ -54,6 +55,12 @@ def frame_rms_percentiles(audio: np.ndarray) -> tuple[float, float]:
     levels = np.sqrt(np.mean(np.square(frames, dtype=np.float64), axis=1))
     quiet, loud = np.quantile(levels, (0.20, 0.90))
     return float(quiet), float(loud)
+
+
+def highpass_pcm(audio: np.ndarray, hz: int = SPEECH_HIGHPASS_HZ) -> np.ndarray:
+    """Filter decoded PCM in memory; same two-pole Butterworth design as FFmpeg."""
+    sos = butter(2, hz, btype="highpass", fs=SAMPLE_RATE, output="sos")
+    return sosfilt(sos, audio).astype(np.float32)
 
 
 def speech_gain(audio: np.ndarray) -> float:
@@ -109,8 +116,12 @@ def validate_transcription(text, words, threshold=CONFIDENCE_THRESHOLD):
 class WhisperEngine:
     provider = "faster-whisper"
 
-    def __init__(self, model_id="turbo", device="cuda", compute_type="float16", threads=4):
+    def __init__(self, model_id="turbo", device="cuda", compute_type="float16", threads=4,
+                 *, beam_size=5, vad_threshold=0.5):
         from faster_whisper import WhisperModel
+        if not 1 <= beam_size <= 10 or not 0 < vad_threshold < 1:
+            raise ValueError("Invalid STT beam size or VAD threshold")
+        self.beam_size, self.vad_threshold = beam_size, vad_threshold
         self.model_id, self.device, self.compute_type = model_id, device, compute_type
         start = time.perf_counter()
         self.model = WhisperModel(model_id, device=device, compute_type=compute_type,
@@ -119,10 +130,11 @@ class WhisperEngine:
 
     def recognize(self, audio):
         segments, _ = self.model.transcribe(audio, language="fa", task="transcribe",
-                                            beam_size=5, temperature=0.0,
+                                            beam_size=self.beam_size, temperature=0.0,
                                             condition_on_previous_text=False,
                                             vad_filter=True,
-                                            vad_parameters={"min_silence_duration_ms": 500,
+                                            vad_parameters={"threshold": self.vad_threshold,
+                                                            "min_silence_duration_ms": 500,
                                                             "speech_pad_ms": 400},
                                             word_timestamps=True)
         # Inference is lazy: consume the iterator before stopping the timer.
@@ -239,7 +251,10 @@ class GroqWhisperEngine:
 
 
 class STTService:
-    def __init__(self, engine, *, preprocess=True):
+    def __init__(self, engine, *, preprocess=True, confidence_threshold=CONFIDENCE_THRESHOLD):
+        if not 0 <= confidence_threshold <= 1:
+            raise ValueError("STT confidence threshold must be between 0 and 1")
+        self.confidence_threshold = confidence_threshold
         self.engine = engine
         self.preprocess = preprocess
         self.lock = threading.Lock()
@@ -253,22 +268,28 @@ class STTService:
         gain = 1.0
         if self.preprocess and MIN_RMS <= frame_rms_percentiles(audio)[1] < QUIET_RMS:
             highpass_hz = SPEECH_HIGHPASS_HZ
-            audio = decode(path, highpass_hz=highpass_hz)
+            audio = highpass_pcm(audio, highpass_hz)
             gain = speech_gain(audio)
             if gain != 1.0:
                 audio *= gain
         prepared = time.perf_counter()
         seconds = len(audio) / SAMPLE_RATE
-        with self.lock:
-            begun = time.perf_counter()
-            raw, segments = self.engine.recognize(audio)
-            ended = time.perf_counter()
+        # Only exact digital silence is skipped: quiet speech is not discarded.
+        silence_skipped = not bool(np.any(audio))
+        if silence_skipped:
+            begun = ended = prepared
+            raw, segments = "", []
+        else:
+            with self.lock:
+                begun = time.perf_counter()
+                raw, segments = self.engine.recognize(audio)
+                ended = time.perf_counter()
         # Preserve V1 output and normalization semantics.
         normalize_started = time.perf_counter()
         text = normalize(raw)
         normalized = time.perf_counter()
         words = [w for segment in segments for w in segment.get("words", [])]
-        validation = validate_transcription(raw, words)
+        validation = validate_transcription(raw, words, threshold=self.confidence_threshold)
         validation.pop("text")
         validation.pop("raw_text")
         validated = time.perf_counter()
@@ -283,7 +304,8 @@ class STTService:
                              "queue_seconds": round(begun-prepared, 4),
                              "asr_seconds": round(ended-begun, 4),
                              "total_seconds": round(elapsed, 4),
-                             "rtf": round((ended-begun)/seconds, 4)}}
+                             "rtf": round((ended-begun)/seconds, 4),
+                             "total_rtf": round(elapsed/seconds, 4)}}
         if debug:
             # Measurements describe the exact PCM array consumed by recognize().
             # The diagnostic work below is outside the normal processing timer.
@@ -297,11 +319,12 @@ class STTService:
                                   "peak": float(np.max(np.abs(audio))),
                                   "rms": float(np.sqrt(np.mean(np.square(audio, dtype=np.float64))))},
                 "asr": {"segment_count": len(segments), "word_count": len(words),
+                        "silence_skipped": silence_skipped,
                         "mean_word_probability": (sum(probabilities) / len(probabilities)
                                                   if probabilities else None),
                         "min_word_probability": min(probabilities) if probabilities else None},
                 "normalization": {"changed": text != raw},
-                "validation": {"confidence_threshold": CONFIDENCE_THRESHOLD},
+                "validation": {"confidence_threshold": self.confidence_threshold},
                 "stage_seconds": {"preprocessing": round(prepared-start, 6),
                                   "queue": round(begun-prepared, 6),
                                   "asr_including_vad_and_word_alignment": round(ended-begun, 6),
@@ -314,14 +337,21 @@ class STTService:
 def configured_service():
     engine_kind = os.getenv("STT_ENGINE", "faster-whisper").strip().lower()
     preprocess = os.getenv("STT_AUDIO_PREPROCESS", "true").strip().lower() in {"1", "true", "yes", "on"}
+    confidence_threshold = float(os.getenv("STT_CONFIDENCE_THRESHOLD", "0.75"))
+    if not 0 <= confidence_threshold <= 1:
+        raise ValueError("STT confidence threshold must be between 0 and 1")
     if engine_kind == "groq":
         api_key = os.getenv("GROQ_API_KEY", "").strip()
         model_id = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo").strip() or "whisper-large-v3-turbo"
         timeout_s = float(os.getenv("GROQ_STT_TIMEOUT_SECONDS", "30"))
         return STTService(GroqWhisperEngine(api_key=api_key, model_id=model_id, timeout_s=timeout_s),
-                          preprocess=preprocess)
-    device = os.getenv("STT_DEVICE", "cuda")
+                          preprocess=preprocess, confidence_threshold=confidence_threshold)
+    if engine_kind != "faster-whisper":
+        raise ValueError("STT_ENGINE must be faster-whisper or groq")
+    device = os.getenv("STT_DEVICE", "cpu")
     engine = WhisperEngine(os.getenv("STT_MODEL", "turbo" if device == "cuda" else "small"),
                            device, os.getenv("STT_COMPUTE", "float16" if device == "cuda" else "int8"),
-                           threads=int(os.getenv("STT_THREADS", "4")))
-    return STTService(engine, preprocess=preprocess)
+                           threads=int(os.getenv("STT_THREADS", "4")),
+                           beam_size=int(os.getenv("STT_BEAM_SIZE", "5")),
+                           vad_threshold=float(os.getenv("STT_VAD_THRESHOLD", "0.5")))
+    return STTService(engine, preprocess=preprocess, confidence_threshold=confidence_threshold)
