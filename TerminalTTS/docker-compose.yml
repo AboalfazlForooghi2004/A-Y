@@ -5,7 +5,7 @@ services:
       dockerfile: Dockerfile
     container_name: terminal-tts
     ports:
-      - "${TTS_PORT:-8003}:8003"
+      - "${TTS_BIND_ADDRESS:-127.0.0.1}:${TTS_PORT:-8003}:8003"
     environment:
       TTS_HOST: "0.0.0.0"
       TTS_PORT: "8003"

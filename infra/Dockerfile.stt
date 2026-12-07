@@ -13,7 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -r
 WORKDIR /app
 
 COPY TerminalSTT/requirements.txt ./TerminalSTT/requirements.txt
-RUN pip install --no-cache-dir -r TerminalSTT/requirements.txt psutil>=6.0
+RUN pip install --no-cache-dir -r TerminalSTT/requirements.txt "psutil>=6.0"
 
 COPY shared ./shared
 COPY TerminalSTT ./TerminalSTT

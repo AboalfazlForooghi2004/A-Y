@@ -27,13 +27,14 @@ class TTSConfig:
 
     @classmethod
     def from_env(cls) -> "TTSConfig":
-        raw_dir = os.getenv("TTS_MODELS_DIR", str(_TTS_DIR / "models")).strip()
+        raw_dir = os.getenv("TTS_MODELS_DIR", "").strip() or str(_TTS_DIR / "models")
         models_path = Path(raw_dir)
         if not models_path.is_absolute():
-            models_path = _ROOT_DIR / models_path if (_ROOT_DIR / raw_dir).exists() else _TTS_DIR / raw_dir
-            # Prefer TerminalTTS/models when run standalone inside TerminalTTS/
-            if not models_path.exists() and (_TTS_DIR / "models").exists():
-                models_path = _TTS_DIR / "models"
+            # A root-relative TerminalTTS/models path must work before the directory exists.
+            if models_path.parts[:1] == (_TTS_DIR.name,) or (_ROOT_DIR / models_path).exists():
+                models_path = _ROOT_DIR / models_path
+            else:
+                models_path = _TTS_DIR / models_path
         return cls(
             host=os.getenv("TTS_HOST", "127.0.0.1"),
             port=int(os.getenv("TTS_PORT", "8003")),

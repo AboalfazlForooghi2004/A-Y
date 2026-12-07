@@ -8,7 +8,7 @@ if (-not (Test-Path ".venv\Scripts\python.exe")) {
     & ".venv\Scripts\python.exe" -m pip install -r requirements.txt
 }
 
-$bindHost = if ($env:TTS_HOST) { $env:TTS_HOST } else { "0.0.0.0" }
+$bindHost = if ($env:TTS_HOST) { $env:TTS_HOST } else { "127.0.0.1" }
 $bindPort = if ($env:TTS_PORT) { $env:TTS_PORT } else { "8003" }
 
 Write-Host "Starting standalone TerminalTTS on ${bindHost}:${bindPort}..."

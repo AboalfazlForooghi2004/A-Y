@@ -5,7 +5,7 @@ services:
       context: .
       dockerfile: infra/Dockerfile.stt
     ports:
-      - "8001:8001"
+      - "127.0.0.1:8001:8001"
     environment:
       STT_ENGINE: "${STT_ENGINE:-faster-whisper}"
       STT_DEVICE: "${STT_DEVICE:-cpu}"
@@ -25,10 +25,12 @@ services:
       context: .
       dockerfile: infra/Dockerfile.llm
     ports:
-      - "8002:8002"
+      - "127.0.0.1:8002:8002"
     environment:
       LLM_PROVIDER: "gemini"
       GEMINI_API_KEY: "${GEMINI_API_KEY:?Set GEMINI_API_KEY in .env}"
+      GEMINI_API_KEYS: "${GEMINI_API_KEYS:-}"
+      GEMINI_FALLBACK_API_KEY: "${GEMINI_FALLBACK_API_KEY:-}"
       GEMINI_MODEL: "${GEMINI_MODEL:-gemini-2.5-flash}"
       GEMINI_TIMEOUT_SECONDS: "${GEMINI_TIMEOUT_SECONDS:-30}"
       GEMINI_MAX_RETRIES: "${GEMINI_MAX_RETRIES:-2}"
@@ -42,7 +44,7 @@ services:
       context: ./TerminalTTS
       dockerfile: Dockerfile
     ports:
-      - "8013:8003"
+      - "127.0.0.1:8013:8003"
     environment:
       TTS_ENGINE: "${TTS_ENGINE:-piper}"
       TTS_VOICE: "${TTS_VOICE:-fa_IR-gyro-medium}"
@@ -58,17 +60,21 @@ services:
       context: .
       dockerfile: infra/Dockerfile.orchestrator
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       - stt
       - llm
     environment:
       ORCHESTRATOR_HOST: "0.0.0.0"
       ORCHESTRATOR_PORT: "8000"
+      GEMINI_API_KEY: "${GEMINI_API_KEY:?Set GEMINI_API_KEY in .env}"
+      GEMINI_API_KEYS: "${GEMINI_API_KEYS:-}"
+      GEMINI_FALLBACK_API_KEY: "${GEMINI_FALLBACK_API_KEY:-}"
+      GEMINI_MODEL: "${GEMINI_MODEL:-gemini-2.5-flash}"
       STT_URL: "http://stt:8001"
       LLM_URL: "http://llm:8002"
       TTS_URL: "${TTS_URL:?Set remote TTS_URL e.g. http://192.168.1.20:8003}"
-      TTS_FALLBACK_URL: "${TTS_FALLBACK_URL:-http://tts-fallback:8003}"
+      TTS_FALLBACK_URL: "${TTS_DOCKER_FALLBACK_URL:-http://tts-fallback:8003}"
       TTS_FALLBACK_ENABLED: "${TTS_FALLBACK_ENABLED:-false}"
       STT_TIMEOUT_SECONDS: "${STT_TIMEOUT_SECONDS:-60}"
       LLM_TIMEOUT_SECONDS: "${LLM_TIMEOUT_SECONDS:-45}"

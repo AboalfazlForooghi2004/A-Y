@@ -1,37 +1,37 @@
 # TerminalTTS — Standalone Persian TTS Service
 
-سرویس مستقل تبدیل متن به گفتار فارسی (CPU-Only) مبتنی بر **Piper ONNX** و مجهز به **Persian Speech Normalizer**.
-این پوشه هیچ وابستگی کد به `Orchestrator`، `TerminalSTT` یا `TerminalLLM` ندارد و می‌تواند عیناً روی سیستم دوم (**Laptop B**) اجرا شود.
+سرویس مستقل تبدیل متن به گفتار فارسی بر پایه Piper ONNX و قابل اجرا روی CPU یا سیستم دوم.
 
-## Endpoints
+- `GET /health`: وضعیت سرویس و مدل
+- `GET /ready`: آمادگی موتور
+- `POST /v1/synthesize`: دریافت متن و بازگشت WAV یا JSON شامل `audio_base64`
 
-- `GET /health`: وضعیت سرویس، مدل و مصرف CPU/RAM
-- `GET /ready`: آمادگی موتور TTS (HTTP 200 یا 503)
-- `POST /v1/synthesize`: دریافت متن فارسی و بازگشت باینری `audio/wav` (پیش‌فرض) یا JSON شامل `audio_base64`
-
-## اجرای محلی بدون Docker (روی Laptop A یا Laptop B)
-
-```powershell
-copy .env.example .env
-.\start_tts.ps1
-```
-
-یا اجرای مستقیم:
+## Docker
 
 ```bash
-python -m venv .venv
-# Windows: .venv\Scripts\activate  |  Linux: source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app:app --host 0.0.0.0 --port 8003
-```
-
-## اجرای مستقل با Docker (مناسب Laptop B)
-
-```bash
+cp .env.example .env
 docker compose up -d --build
 ```
 
-## امنیت در حالت Remote (Mode 2)
+پورت پیش‌فرض 8003 فقط روی localhost منتشر می‌شود. برای سیستم دوم، در `.env` مقدار `TTS_BIND_ADDRESS` را روی IP واقعی LAN همان سیستم قرار دهید و `TTS_API_TOKEN` را با یک توکن قوی و مشترک با Orchestrator تنظیم کنید. پورت را در Firewall فقط برای سیستم A مجاز کنید.
 
-1. مقدار `TTS_API_TOKEN` را در `.env` با مقدار مشابه روی Orchestrator تنظیم کنید.
-2. پورت `8003` را در Firewall سیستم میزبان فقط برای IP لپ‌تاپ A باز بگذارید و از انتشار عمومی در اینترنت خودداری کنید.
+## اجرای مستقیم
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m uvicorn app:app --host 127.0.0.1 --port 8003
+```
+
+در Windows از `./start_tts.ps1` استفاده کنید. برای حالت Remote، قبل از اجرای اسکریپت مقدار `$env:TTS_HOST` را روی IP شبکه تنظیم کنید، یا در فرمان Uvicorn مقدار `--host` را تغییر دهید. مقدار توکن باید در `.env` موجود باشد.
+
+## تست
+
+از داخل همین پوشه، بعد از نصب وابستگی‌ها و pytest:
+
+```bash
+python -m pytest tests -q
+```
+
+تست‌های API از موتور آزمایشی استفاده می‌کنند و به وزن مدل واقعی نیاز ندارند. برای استقرار واقعی از TLS و احراز هویت مناسب استفاده کنید.
